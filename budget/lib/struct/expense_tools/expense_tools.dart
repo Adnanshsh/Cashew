@@ -27,6 +27,7 @@ class ExpenseTools {
   static bool _bankPending = false;
   static final _bankCaptures = <String, String>{};
   static String? _activeCapture;
+  static String? _lastVoiceExpense;
   static bool get quickDebitEnabled =>
       appStateSettings['bankSmsQuickDebit'] == true;
 
@@ -41,6 +42,11 @@ class ExpenseTools {
   static Future<void> _consumeLaunch() async {
     final launch =
         await channel.invokeMapMethod<String, dynamic>('consumeLaunch');
+    final voice = launch?['lastVoiceExpense'] as String?;
+    if (voice != null && _lastVoiceExpense != voice) {
+      _lastVoiceExpense = voice;
+      database.markTablesUpdated({database.transactions, database.categories});
+    }
     _quickPending = _quickPending || launch?['quick'] == true;
     _bankPending = _bankPending || launch?['bank'] == true;
     final captures = launch?['captures'];

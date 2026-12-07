@@ -55,6 +55,10 @@ jobs:
         working-directory: budget
         run: flutter build apk --release --no-tree-shake-icons
 
+      - name: Test Android background expense replies
+        working-directory: budget/android
+        run: bash gradlew :app:testReleaseUnitTest --tests com.budget.tracker_app.VoiceExpenseTest
+
       - name: Verify APK signing certificate
         run: |
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)

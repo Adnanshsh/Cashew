@@ -2,6 +2,7 @@ package com.budget.tracker_app
 
 import android.Manifest
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
@@ -23,10 +24,20 @@ class MainActivity: FlutterFragmentActivity() {
     private val pendingBankCaptures = linkedMapOf<String, String>()
     private var inForeground = false
     private var quickWindow = false
+    private val voiceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == VoiceExpenseInbox.RECORDED) channel?.invokeMethod("voiceExpenseChanged", null)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        VoiceExpenseInbox.preferences(this).registerOnSharedPreferenceChangeListener(voiceListener)
+        VoiceExpenseInbox.restore(this)
         acceptExpenseIntent(intent)
+    }
+
+    override fun onDestroy() {
+        VoiceExpenseInbox.preferences(this).unregisterOnSharedPreferenceChangeListener(voiceListener)
+        super.onDestroy()
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -34,8 +45,13 @@ class MainActivity: FlutterFragmentActivity() {
         channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "cashew/expense_tools")
         channel!!.setMethodCallHandler { call, result ->
             when (call.method) {
+                "voiceExpenseConfig" -> result.success(VoiceExpenseInbox.config(this))
+                "configureVoiceExpense" -> result.success(VoiceExpenseInbox.configure(this,
+                    call.argument<String>("wallet"), call.argument<String>("category"),
+                    call.argument<Boolean>("arabic") == true))
                 "consumeLaunch" -> {
                     result.success(mapOf(
+                        "lastVoiceExpense" to VoiceExpenseInbox.preferences(this).getString(VoiceExpenseInbox.RECORDED, null),
                         "quick" to pendingQuick,
                         "bank" to pendingBankReview,
                         "captures" to pendingBankCaptures.toMap()))
