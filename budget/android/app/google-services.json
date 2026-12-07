@@ -38,6 +38,14 @@
           }
         },
         {
+          "client_id": "841712811516-l1vd74oealnn9392eoenurbk6t2qf5su.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.budget.tracker_app",
+            "certificate_hash": "dbfb5fb63ef3b0a024583f45980340041c36acbb"
+          }
+        },
+        {
           "client_id": "841712811516-odqsrf1kkonmulk0hanr8mbimqdqk1ai.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
