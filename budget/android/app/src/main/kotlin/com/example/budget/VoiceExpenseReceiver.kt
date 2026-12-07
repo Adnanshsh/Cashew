@@ -6,6 +6,9 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ShortcutInfo
+import android.content.pm.ShortcutManager
+import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
@@ -47,15 +50,10 @@ class VoiceExpenseReceiver : BroadcastReceiver() {
 
 internal object VoiceExpenseInbox {
     private const val CHANNEL = "voice_expense_reply"
+    private const val SHORTCUT = "cashew-expense-conversation"
     internal const val ID = 600000021
     const val RECORDED = "lastRecorded"
     fun preferences(context: Context) = context.getSharedPreferences("voice_expense", Context.MODE_PRIVATE)
-
-    fun config(context: Context): Map<String, Any?> {
-        val p = preferences(context)
-        return mapOf("enabled" to p.contains("token"), "wallet" to p.getString("wallet", null),
-            "category" to p.getString("category", null))
-    }
 
     @Synchronized
     fun configure(context: Context, wallet: String?, category: String?, arabic: Boolean): Boolean {
@@ -63,6 +61,9 @@ internal object VoiceExpenseInbox {
         if (wallet == null || category == null) {
             if (!p.edit().remove("token").remove("wallet").remove("category").commit()) return false
             NotificationManagerCompat.from(context).cancel(ID)
+            if (Build.VERSION.SDK_INT >= 30) {
+                context.getSystemService(ShortcutManager::class.java).removeLongLivedShortcuts(listOf(SHORTCUT))
+            }
             return true
         }
         if (!notificationsAvailable(context, arabic)) return false
@@ -98,7 +99,10 @@ internal object VoiceExpenseInbox {
         var next = token
         if (result == VoiceSaveResult.SAVED) {
             val fresh = UUID.randomUUID().toString()
-            if (p.edit().putString("token", fresh).putString(RECORDED, token).commit()) next = fresh
+            if (p.edit().putString("token", fresh).putString(RECORDED, token).commit()) {
+                next = fresh
+                context.contentResolver.notifyChange(VoiceExpenseProvider.uri(context), null, false)
+            }
         }
         if (notificationsAvailable(context, arabic)) post(context, next, arabic, result)
     }
@@ -141,11 +145,34 @@ internal object VoiceExpenseInbox {
             .setAllowGeneratedReplies(false).setShowsUserInterface(false).build()
         val sender = Person.Builder().setName(name).setKey("cashew-expenses").build()
         val me = Person.Builder().setName(label("أنا", "Me")).build()
-        val notification = NotificationCompat.Builder(context, CHANNEL)
+        val builder = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.notification_icon_android2).setContentTitle(name).setContentText(hint)
             .setStyle(NotificationCompat.MessagingStyle(me).addMessage(hint, System.currentTimeMillis(), sender))
             .setCategory(NotificationCompat.CATEGORY_MESSAGE).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .setOnlyAlertOnce(true).setSilent(true).setOngoing(true).addAction(action).build()
-        NotificationManagerCompat.from(context).notify(ID, notification)
+            .setOnlyAlertOnce(true).setSilent(true).setOngoing(true).addAction(action)
+        if (Build.VERSION.SDK_INT >= 30 && ensureConversationShortcut(context, name)) builder.setShortcutId(SHORTCUT)
+        NotificationManagerCompat.from(context).notify(ID, builder.build())
+    }
+
+    @android.annotation.TargetApi(30)
+    private fun ensureConversationShortcut(context: Context, name: String): Boolean {
+        try {
+            val manager = context.getSystemService(ShortcutManager::class.java)
+            val active = manager.dynamicShortcuts
+            if (active.any { it.id == SHORTCUT }) return true
+            if (active.size >= manager.maxShortcutCountPerActivity || manager.isRateLimitingActive) return false
+            val shortcut = ShortcutInfo.Builder(context, SHORTCUT)
+                .setShortLabel(name).setLongLived(true)
+                .setPerson(android.app.Person.Builder().setName(name).setKey("cashew-expenses").build())
+                .setIcon(Icon.createWithResource(context, R.drawable.notification_icon_android2))
+                .setIntent(Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW)
+                    .putExtra("quickExpense", true)).build()
+            return manager.addDynamicShortcuts(listOf(shortcut))
+        } catch (_: IllegalStateException) {
+            // Some launchers temporarily disallow shortcut changes during boot.
+            return false
+        } catch (_: IllegalArgumentException) {
+            return false
+        }
     }
 }

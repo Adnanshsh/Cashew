@@ -38,8 +38,7 @@ internal data class VoiceExpense(val amount: Double, val title: String) {
             if (!number.matches(amountText)) return null
             // A comma followed by three digits could mean either thousands or thousandths.
             if (amountText.contains(',') && amountText.substringAfter(',').length == 3) return null
-            val amount = amountText.replace('٫', '.').replace(',', '.').toBigDecimalOrNull() ?: return null
-            if (amount.signum() <= 0 || amount > 999999999999L.toBigDecimal()) return null
+            var amount = amountText.replace('٫', '.').replace(',', '.').toBigDecimalOrNull() ?: return null
             val firstWord = title.substringBefore(' ')
             val named = currencies.keys.firstOrNull { title == it || title.startsWith("$it ") }
             val iso = firstWord.uppercase(Locale.ROOT).takeIf { it in isoCodes }
@@ -47,6 +46,16 @@ internal data class VoiceExpense(val amount: Double, val title: String) {
                 if (!(currencies[named] ?: iso).equals(currency, ignoreCase = true)) return null
                 title = title.substring((named ?: firstWord).length).trim()
             }
+            val fractions = mapOf("ونص " to "0.5", "ونصف " to "0.5", "وربع " to "0.25")
+            val fraction = fractions.entries.firstOrNull { title.startsWith(it.key) }
+            if (fraction != null) {
+                if (amount.scale() != 0) return null
+                amount += fraction.value.toBigDecimal()
+                title = title.removePrefix(fraction.key)
+            }
+            if (Regex("""^(?:ألف|الف|آلاف|الاف|مليون|مئة|مية|thousand|million)(?:\s|$)""",
+                    RegexOption.IGNORE_CASE).containsMatchIn(title)) return null
+            if (amount.signum() <= 0 || amount > 999999999999L.toBigDecimal()) return null
             title = title.removePrefix("على ").removePrefix("ع ").trim()
             if (title.isBlank() || title.length > 250 || title.none { it.isLetter() } ||
                 title.any { it.isISOControl() }) return null

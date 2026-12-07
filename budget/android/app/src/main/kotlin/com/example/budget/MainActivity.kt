@@ -2,13 +2,15 @@ package com.budget.tracker_app
 
 import android.Manifest
 import android.content.Intent
-import android.content.SharedPreferences
+import android.database.ContentObserver
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
 import android.view.WindowManager
@@ -24,19 +26,24 @@ class MainActivity: FlutterFragmentActivity() {
     private val pendingBankCaptures = linkedMapOf<String, String>()
     private var inForeground = false
     private var quickWindow = false
-    private val voiceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == VoiceExpenseInbox.RECORDED) channel?.invokeMethod("voiceExpenseChanged", null)
+    private val voiceObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) {
+            channel?.invokeMethod("voiceExpenseChanged", null)
+        }
     }
+
+    private fun voiceCall(method: String, extras: Bundle? = null) =
+        contentResolver.call(VoiceExpenseProvider.uri(this), method, null, extras) ?: Bundle()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        VoiceExpenseInbox.preferences(this).registerOnSharedPreferenceChangeListener(voiceListener)
-        VoiceExpenseInbox.restore(this)
+        contentResolver.registerContentObserver(VoiceExpenseProvider.uri(this), false, voiceObserver)
+        voiceCall("restore")
         acceptExpenseIntent(intent)
     }
 
     override fun onDestroy() {
-        VoiceExpenseInbox.preferences(this).unregisterOnSharedPreferenceChangeListener(voiceListener)
+        contentResolver.unregisterContentObserver(voiceObserver)
         super.onDestroy()
     }
 
@@ -45,13 +52,20 @@ class MainActivity: FlutterFragmentActivity() {
         channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "cashew/expense_tools")
         channel!!.setMethodCallHandler { call, result ->
             when (call.method) {
-                "voiceExpenseConfig" -> result.success(VoiceExpenseInbox.config(this))
-                "configureVoiceExpense" -> result.success(VoiceExpenseInbox.configure(this,
-                    call.argument<String>("wallet"), call.argument<String>("category"),
-                    call.argument<Boolean>("arabic") == true))
+                "restoreVoiceExpense" -> { voiceCall("restore"); result.success(null) }
+                "voiceExpenseConfig" -> {
+                    val config = voiceCall("config")
+                    result.success(mapOf("enabled" to config.getBoolean("enabled"),
+                        "wallet" to config.getString("wallet"), "category" to config.getString("category")))
+                }
+                "configureVoiceExpense" -> result.success(voiceCall("configure", Bundle().apply {
+                    putString("wallet", call.argument<String>("wallet"))
+                    putString("category", call.argument<String>("category"))
+                    putBoolean("arabic", call.argument<Boolean>("arabic") == true)
+                }).getBoolean("ok"))
                 "consumeLaunch" -> {
                     result.success(mapOf(
-                        "lastVoiceExpense" to VoiceExpenseInbox.preferences(this).getString(VoiceExpenseInbox.RECORDED, null),
+                        "lastVoiceExpense" to voiceCall("config").getString(VoiceExpenseInbox.RECORDED),
                         "quick" to pendingQuick,
                         "bank" to pendingBankReview,
                         "captures" to pendingBankCaptures.toMap()))
