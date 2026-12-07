@@ -162,8 +162,6 @@ Future<bool> signInGoogle(
           : await googleSignIn?.signIn();
 
       if (account != null) {
-        // print("ACCOUNT");
-        // print(account);
         googleUser = account;
         await updateSettings("currentUserEmail", googleUser?.email ?? "",
             updateGlobalState: false);
@@ -181,7 +179,15 @@ Future<bool> signInGoogle(
     refreshUIAfterLoginChange();
     return true;
   } catch (e) {
-    print(e);
+    if (e is PlatformException) {
+      final apiStatus = RegExp(r'\bApiException:\s*(-?\d+)\b')
+          .firstMatch(e.message ?? '')
+          ?.group(1);
+      final status = apiStatus == null ? '' : ' (ApiException: $apiStatus)';
+      debugPrint('Google Sign-In failed: ${e.code}$status');
+    } else {
+      debugPrint('Google Sign-In failed: ${e.runtimeType}');
+    }
     if (waitForCompletion == true && context != null) popRoute(context);
     openSnackbar(
       SnackbarMessage(
@@ -220,7 +226,6 @@ void refreshUIAfterLoginChange() {
 }
 
 Future<bool> testIfHasGmailAccess() async {
-  print("TESTING GMAIL");
   try {
     final authHeaders = await googleUser!.authHeaders;
     final authenticateClient = GoogleAuthClient(authHeaders);
@@ -228,8 +233,7 @@ Future<bool> testIfHasGmailAccess() async {
     gMail.ListMessagesResponse results = await gmailApi.users.messages
         .list(googleUser!.id.toString(), maxResults: 1);
   } catch (e) {
-    print(e.toString());
-    print("NO GMAIL");
+    debugPrint('Gmail access check failed: ${e.runtimeType}');
     return false;
   }
   return true;
