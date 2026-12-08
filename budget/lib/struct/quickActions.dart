@@ -3,6 +3,7 @@ import "package:budget/functions.dart";
 import "package:budget/pages/addTransactionPage.dart";
 import "package:budget/pages/budgetPage.dart";
 import "package:budget/struct/databaseGlobal.dart";
+import "package:budget/struct/expense_tools/expense_tools.dart";
 import "package:budget/struct/settings.dart";
 import "package:budget/struct/throttler.dart";
 import "package:budget/widgets/navigationFramework.dart";
@@ -65,7 +66,7 @@ void runQuickActionsPayLoads(context) async {
     }
   });
   List<Budget> budgets = await database.getAllBudgets();
-  quickActions.setShortcutItems(<ShortcutItem>[
+  await quickActions.setShortcutItems(<ShortcutItem>[
     ShortcutItem(
       type: "addTransaction",
       localizedTitle: "add-transaction".tr(),
@@ -84,5 +85,9 @@ void runQuickActionsPayLoads(context) async {
         localizedTitle: budget.name,
         icon: "piggybank",
       ),
-  ]);
+  ]).whenComplete(() async {
+    if (ExpenseTools.supported) {
+      await ExpenseTools.channel.invokeMethod('restoreVoiceExpense');
+    }
+  });
 }

@@ -1,0 +1,102 @@
+package com.budget.tracker_app
+
+import android.app.Application
+import android.app.NotificationManager
+import android.content.Context
+import android.content.Intent
+import android.database.sqlite.SQLiteDatabase
+import android.os.Bundle
+import androidx.core.app.NotificationCompat
+import androidx.core.app.RemoteInput
+import java.io.File
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.SQLiteMode
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33], application = Application::class)
+@SQLiteMode(SQLiteMode.Mode.NATIVE)
+class VoiceExpenseTest {
+    private lateinit var app: Application
+    private lateinit var file: File
+
+    @Before fun prepareLedger() {
+        app = RuntimeEnvironment.getApplication()
+        shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        file = File(app.getDir("flutter", Context.MODE_PRIVATE), "db.sqlite")
+        SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
+            db.execSQL("CREATE TABLE wallets (wallet_pk TEXT PRIMARY KEY, currency TEXT)")
+            db.execSQL("CREATE TABLE categories (category_pk TEXT PRIMARY KEY, name TEXT, income INTEGER, main_category_pk TEXT, date_time_modified INTEGER)")
+            db.execSQL("CREATE TABLE associated_titles (title TEXT, category_fk TEXT)")
+            db.execSQL("""CREATE TABLE transactions (transaction_pk TEXT PRIMARY KEY, name TEXT NOT NULL,
+                amount REAL NOT NULL, note TEXT NOT NULL, category_fk TEXT NOT NULL, wallet_fk TEXT NOT NULL,
+                date_created INTEGER NOT NULL, date_time_modified INTEGER, original_date_due INTEGER,
+                income INTEGER NOT NULL, paid INTEGER NOT NULL, skip_paid INTEGER NOT NULL)""")
+            db.execSQL("INSERT INTO wallets VALUES ('cash','LYD')")
+            db.execSQL("INSERT INTO categories VALUES ('other','أخرى',0,NULL,0), ('car','سيارة',0,NULL,0)")
+            db.execSQL("INSERT INTO associated_titles VALUES ('بنزين','car')")
+        }
+    }
+
+    @Test fun parsesVoiceAndStructuredReplies() {
+        assertEquals(VoiceExpense(25.5, "البنزين"), VoiceExpense.parse("صرفت ٢٥٫٥٠٠ دينار على البنزين", "LYD"))
+        assertEquals(VoiceExpense(12.75, "باقة 4G"), VoiceExpense.parse("۱۲.۷۵ | باقة 4G", "LYD"))
+        for (s in listOf("25", "-1 بنزين", "0 قهوة", "25 دولار بنزين", "1,500 قهوة", "25 بنزين و10 قهوة", "خصم 25 دينار")) {
+            assertNull(s, VoiceExpense.parse(s, "LYD"))
+        }
+    }
+
+    @Test fun inlineReplyCommitsWhileNoActivityExistsAndRejectsReplay() {
+        assertTrue(VoiceExpenseInbox.configure(app, "cash", "other", true))
+        val manager = app.getSystemService(NotificationManager::class.java)
+        val note = manager.activeNotifications.single { it.id == VoiceExpenseInbox.ID }.notification
+        val action = NotificationCompat.getAction(note, 0)!!
+        assertEquals(NotificationCompat.Action.SEMANTIC_ACTION_REPLY, action.semanticAction)
+        assertFalse(action.showsUserInterface)
+        val reply = Intent(shadowOf(action.actionIntent).savedIntent)
+        val firstToken = reply.data!!.schemeSpecificPart
+        RemoteInput.addResultsToIntent(action.remoteInputs!!, reply,
+            Bundle().apply { putCharSequence(VoiceExpenseReceiver.INPUT, "صرفت ٢٥ دينار بنزين") })
+        VoiceExpenseReceiver().onReceive(app, reply)
+        val prefs = VoiceExpenseInbox.preferences(app)
+        val deadline = System.nanoTime() + 5_000_000_000L
+        while (prefs.getString(VoiceExpenseInbox.RECORDED, null) != firstToken && System.nanoTime() < deadline) Thread.sleep(10)
+        assertEquals(firstToken, prefs.getString(VoiceExpenseInbox.RECORDED, null))
+        VoiceExpenseInbox.receive(app, firstToken, "25 بنزين")
+        val next = prefs.getString("token", null)!!
+        assertNotEquals(firstToken, next)
+        VoiceExpenseInbox.receive(app, next, "25 بنزين")
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+            db.rawQuery("SELECT count(*),sum(amount),min(name),min(wallet_fk),min(category_fk),sum(paid),sum(income) FROM transactions", null).use {
+                assertTrue(it.moveToFirst())
+                assertEquals(2, it.getInt(0)); assertEquals(-50.0, it.getDouble(1), 0.0)
+                assertEquals("بنزين", it.getString(2)); assertEquals("cash", it.getString(3))
+                assertEquals("car", it.getString(4)); assertEquals(2, it.getInt(5)); assertEquals(0, it.getInt(6))
+            }
+        }
+        assertNull(shadowOf(app).nextStartedActivity)
+    }
+
+    @Test fun staleRepliesAndMissingAccountsCannotWriteAndCrashReplayIsIdempotent() {
+        assertEquals(VoiceSaveResult.ACCOUNT, VoiceExpenseStore.record(file, "a", "25 قهوة", "gone", "other"))
+        assertEquals(VoiceSaveResult.ACCOUNT, VoiceExpenseStore.record(file, "a", "25 قهوة", "cash", "gone"))
+        assertEquals(VoiceSaveResult.FORMAT, VoiceExpenseStore.record(file, "a", "25 دولار قهوة", "cash", "other"))
+        assertEquals(VoiceSaveResult.SAVED, VoiceExpenseStore.record(file, "a", "25 قهوة", "cash", "other"))
+        assertEquals(VoiceSaveResult.SAVED, VoiceExpenseStore.record(file, "a", "25 قهوة", "cash", "other"))
+        assertTrue(VoiceExpenseInbox.configure(app, "cash", "other", true))
+        val old = VoiceExpenseInbox.preferences(app).getString("token", null)!!
+        assertTrue(VoiceExpenseInbox.configure(app, null, null, true))
+        VoiceExpenseInbox.receive(app, old, "44 بنزين")
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+            db.rawQuery("SELECT count(*),min(category_fk) FROM transactions", null).use {
+                assertTrue(it.moveToFirst()); assertEquals(1, it.getInt(0)); assertEquals("other", it.getString(1))
+            }
+        }
+    }
+}

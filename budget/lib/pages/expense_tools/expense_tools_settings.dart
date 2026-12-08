@@ -1,5 +1,6 @@
 import 'package:budget/functions.dart';
 import 'package:budget/pages/expense_tools/bank_sms_page.dart';
+import 'package:budget/pages/expense_tools/voice_expense_settings.dart';
 import 'package:budget/struct/expense_tools/expense_tools.dart';
 import 'package:budget/struct/expense_tools/reminder_times.dart';
 import 'package:budget/struct/initializeNotifications.dart';
@@ -111,6 +112,11 @@ class _ExpenseToolsSettingsState extends State<ExpenseToolsSettings> {
           },
         ),
         if (ExpenseTools.supported) ...[
+          ListTile(
+            leading: const Icon(Icons.record_voice_over_outlined),
+            title: Text(expenseText(context, 'التسجيل الصوتي للمصروفات', 'Voice expense entry')),
+            onTap: () => pushRoute(context, const VoiceExpenseSettings()),
+          ),
           ListTile(
             leading: const Icon(Icons.bubble_chart_outlined),
             title: Text(expenseText(context, 'إظهار زر تسجيل المصروف العائم',
