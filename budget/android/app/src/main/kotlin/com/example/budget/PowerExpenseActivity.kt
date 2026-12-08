@@ -14,6 +14,8 @@ import android.service.voice.VoiceInteractionSession
 import android.service.voice.VoiceInteractionSessionService
 import android.speech.RecognitionListener
 import android.speech.RecognitionService
+import android.speech.RecognitionSupport
+import android.speech.RecognitionSupportCallback
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.view.Gravity
@@ -96,6 +98,13 @@ class PowerExpenseActivity : Activity(), RecognitionListener {
     private var started = false
     private var visible = false
     private var requesting = false
+    private val localePrefs by lazy { getSharedPreferences("power_expense_language", MODE_PRIVATE) }
+    private val remainingLanguages = ArrayDeque<String>()
+    private var language = ""
+    private var missingLanguage = false
+    private var localAvailabilityReported = false
+    private var attempt = 0
+    private var dryRun = true
     private val token = UUID.randomUUID().toString()
 
     override fun onCreate(state: Bundle?) {
@@ -145,22 +154,80 @@ class PowerExpenseActivity : Activity(), RecognitionListener {
         else done("تم إذن الميكروفون. اضغط الباور مرة ثانية للتسجيل.")
     }
 
+    private fun request(tag: String) = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+        putExtra(RecognizerIntent.EXTRA_LANGUAGE, tag)
+        putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+        putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+    }
+
     private fun listen() {
         started = true
+        dryRun = !localePrefs.getBoolean("voice_test_passed_425", false)
         if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
-            done("التعرّف على الكلام بدون نت مش متاح في التلفون.")
+            done("هاتفك ما وفّرش محرّك تعرّف صوتي بدون نت.")
             return
         }
         try {
             recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(this).also {
                 it.setRecognitionListener(this)
-                it.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar")
-                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-                })
             }
-            message.text = "تفضل، قول المبلغ والمصروف والمحفظة والفئة"
+            val preferred = localePrefs.getString("working_arabic_tag", null)
+            if (preferred != null) {
+                startCandidates(PowerExpenseLanguages.candidates(listOf(preferred)))
+                return
+            }
+            message.text = "نراجع العربية المتاحة على الجهاز…"
+            if (Build.VERSION.SDK_INT >= 33) {
+                val probe = ++attempt
+                recognizer?.checkRecognitionSupport(request("ar-LY"), mainExecutor,
+                    object : RecognitionSupportCallback {
+                        override fun onSupportResult(support: RecognitionSupport) {
+                            if (probe != attempt || !visible || handled) return
+                            val installed = support.installedOnDeviceLanguages.filter(PowerExpenseLanguages::isArabic)
+                            val pending = support.pendingOnDeviceLanguages.any(PowerExpenseLanguages::isArabic)
+                            val downloadable = support.supportedOnDeviceLanguages.any(PowerExpenseLanguages::isArabic)
+                            missingLanguage = pending || (downloadable && installed.isEmpty())
+                            localAvailabilityReported = installed.isNotEmpty()
+                            startCandidates(PowerExpenseLanguages.candidates(installed))
+                        }
+                        override fun onError(error: Int) {
+                            if (probe == attempt && visible && !handled)
+                                startCandidates(PowerExpenseLanguages.candidates(emptyList()))
+                        }
+                    })
+                message.postDelayed({
+                    if (probe == attempt && visible && !handled) startCandidates(PowerExpenseLanguages.candidates(emptyList()))
+                }, 1500)
+            } else startCandidates(PowerExpenseLanguages.candidates(emptyList()))
+        } catch (_: RuntimeException) { done("ما قدرناش نشغّل التعرّف الصوتي على الجهاز.") }
+    }
+
+    private fun startCandidates(tags: List<String>) {
+        remainingLanguages.clear()
+        remainingLanguages.addAll(tags)
+        tryNextLanguage()
+    }
+
+    private fun tryNextLanguage() {
+        if (!visible || handled) return
+        if (remainingLanguages.isEmpty()) {
+            done(when {
+                localAvailabilityReported -> "الهاتف عرض حزمة عربية، لكن محرّك الصوت رفضها. ما تسجّل شي."
+                missingLanguage -> "محرّك الهاتف شايف العربية لكن حزمته مش جاهزة. ما تسجّل شي."
+                else -> "محرّك الهاتف رفض العربية بدون نت. ما تسجّل شي."
+            })
+            return
+        }
+        language = remainingLanguages.removeFirst()
+        val current = ++attempt
+        try {
+            recognizer?.startListening(request(language))
+            message.text = if (dryRun) "اختبار عربي بدون حفظ. قول جملة مصروف للتجربة."
+                else "تفضل، قول المبلغ والمصروف والمحفظة والفئة"
+            message.postDelayed({
+                if (current == attempt && visible && !handled) done("انتهت مهلة التعرّف. ما تسجّل شي.")
+            }, 16000)
         } catch (_: RuntimeException) { done("ما قدرناش نشغّل التعرّف الصوتي على الجهاز.") }
     }
 
@@ -170,6 +237,13 @@ class PowerExpenseActivity : Activity(), RecognitionListener {
         val raw = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
         val command = raw?.let(PowerExpenseCommand::normalize)
         if (command == null) { done("ما سجلتش. قول المبلغ والعملة ووصف المصروف والمحفظة."); return }
+        if (dryRun) {
+            localePrefs.edit().putBoolean("voice_test_passed_425", true)
+                .putString("working_arabic_tag", language).apply()
+            done("سمعت: $raw\nما حفظتش شي. اضغط الباور مرة ثانية للتسجيل.")
+            return
+        }
+        localePrefs.edit().putString("working_arabic_tag", language).apply()
         executor.execute {
             val result = runCatching {
                 contentResolver.call(VoiceExpenseProvider.uri(this), "savePowerExpense", null,
@@ -189,9 +263,14 @@ class PowerExpenseActivity : Activity(), RecognitionListener {
         }
     }
     override fun onError(error: Int) {
-        if (visible && !handled) done(if (error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ||
-            error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED) "العربية بدون نت مش متاحة على الجهاز."
-            else "ما سمعتش أمر واضح. ما تسجّل شي.")
+        if (!visible || handled) return
+        if (error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ||
+            error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED) {
+            if (error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE) missingLanguage = true
+            if (localePrefs.getString("working_arabic_tag", null) == language)
+                localePrefs.edit().remove("working_arabic_tag").apply()
+            message.post { tryNextLanguage() }
+        } else done("ما سمعتش أمر واضح. ما تسجّل شي. (صوت $error)")
     }
     private fun done(text: String) {
         handled = true

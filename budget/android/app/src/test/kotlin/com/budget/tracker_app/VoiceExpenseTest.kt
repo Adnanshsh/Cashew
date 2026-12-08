@@ -45,6 +45,12 @@ class VoiceExpenseTest {
         }
     }
 
+    @Test fun firstTryUsesInstalledArabicLocaleNeverEnglish() {
+        assertEquals(listOf("ar-LY", "ar-AE", "ar-SA", "ar-EG", "ar"),
+            PowerExpenseLanguages.candidates(listOf("ar_AE", "en-US", "ar-LY", "ar-AE")))
+        assertEquals(listOf("ar-LY", "ar-SA", "ar-EG", "ar"), PowerExpenseLanguages.candidates(emptyList()))
+    }
+
     @Test fun powerExpenseRequiresUnambiguousWalletCategoryAndAmount() {
         val parsed = checkNotNull(PowerExpenseCommand.normalize(
             "سجّل عشرة دنانير مصروف بنزين من محفظة شمال أفريقيا"))
