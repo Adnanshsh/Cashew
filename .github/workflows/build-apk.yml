@@ -2,7 +2,7 @@ name: Build Cashew 1Money APK
 
 on:
   push:
-    branches: [ main, master, codex/cashew-422-release ]
+    branches: [ main, master, codex/cashew-423-voice-choices ]
   pull_request:
     branches: [ main, master, fix/native-database-ui-lag ]
   workflow_dispatch:

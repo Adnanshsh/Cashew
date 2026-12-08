@@ -31,15 +31,16 @@ class VoiceExpenseTest {
         shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
         file = File(app.getDir("flutter", Context.MODE_PRIVATE), "db.sqlite")
         SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
-            db.execSQL("CREATE TABLE wallets (wallet_pk TEXT PRIMARY KEY, currency TEXT)")
+            db.execSQL("CREATE TABLE wallets (wallet_pk TEXT PRIMARY KEY, name TEXT, currency TEXT)")
             db.execSQL("CREATE TABLE categories (category_pk TEXT PRIMARY KEY, name TEXT, income INTEGER, main_category_pk TEXT, date_time_modified INTEGER)")
             db.execSQL("CREATE TABLE associated_titles (title TEXT, category_fk TEXT)")
             db.execSQL("""CREATE TABLE transactions (transaction_pk TEXT PRIMARY KEY, name TEXT NOT NULL,
-                amount REAL NOT NULL, note TEXT NOT NULL, category_fk TEXT NOT NULL, wallet_fk TEXT NOT NULL,
+                amount REAL NOT NULL, note TEXT NOT NULL, category_fk TEXT NOT NULL, sub_category_fk TEXT, wallet_fk TEXT NOT NULL,
                 date_created INTEGER NOT NULL, date_time_modified INTEGER, original_date_due INTEGER,
                 income INTEGER NOT NULL, paid INTEGER NOT NULL, skip_paid INTEGER NOT NULL)""")
-            db.execSQL("INSERT INTO wallets VALUES ('cash','LYD')")
+            db.execSQL("INSERT INTO wallets VALUES ('cash','كاش','LYD'), ('bank','مصرف شمال أفريقيا','LYD'), ('usd','Dollar','USD')")
             db.execSQL("INSERT INTO categories VALUES ('other','أخرى',0,NULL,0), ('car','سيارة',0,NULL,0)")
+            db.execSQL("INSERT INTO categories VALUES ('fuel','وقود',0,'car',0), ('income','راتب',1,NULL,0)")
             db.execSQL("INSERT INTO associated_titles VALUES ('بنزين','car')")
         }
     }
@@ -85,7 +86,7 @@ class VoiceExpenseTest {
 
     @Test fun staleRepliesAndMissingAccountsCannotWriteAndCrashReplayIsIdempotent() {
         assertEquals(VoiceSaveResult.ACCOUNT, VoiceExpenseStore.record(file, "a", "25 قهوة", "gone", "other"))
-        assertEquals(VoiceSaveResult.ACCOUNT, VoiceExpenseStore.record(file, "a", "25 قهوة", "cash", "gone"))
+        assertEquals(VoiceSaveResult.CATEGORY, VoiceExpenseStore.record(file, "a", "25 قهوة", "cash", "gone"))
         assertEquals(VoiceSaveResult.FORMAT, VoiceExpenseStore.record(file, "a", "25 دولار قهوة", "cash", "other"))
         assertEquals(VoiceSaveResult.SAVED, VoiceExpenseStore.record(file, "a", "25 قهوة", "cash", "other"))
         assertEquals(VoiceSaveResult.SAVED, VoiceExpenseStore.record(file, "a", "25 قهوة", "cash", "other"))
@@ -96,6 +97,55 @@ class VoiceExpenseTest {
         SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
             db.rawQuery("SELECT count(*),min(category_fk) FROM transactions", null).use {
                 assertTrue(it.moveToFirst()); assertEquals(1, it.getInt(0)); assertEquals("other", it.getString(1))
+            }
+        }
+    }
+
+    @Test fun explicitChoicesRouteEachExpenseAndTakePriorityOverDefaults() {
+        assertTrue(VoiceExpenseInbox.configure(app, "", "", true))
+        val bank = "٢٥ بنزين من حساب شمال افريقيا، فئة سيارة / وقود"
+        assertEquals(VoiceSaveResult.SAVED, VoiceExpenseStore.record(file, "bank", bank, "", ""))
+        val cash = "5 قهوة | حساب: كاش | فئة: أخرى"
+        assertEquals(VoiceSaveResult.SAVED, VoiceExpenseStore.record(file, "cash", cash, "bank", "car"))
+        val dollar = "10 USD parking category سيارة from account Dollar"
+        assertEquals(VoiceSaveResult.SAVED, VoiceExpenseStore.record(file, "dollar", dollar, "cash", "other"))
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+            db.rawQuery("SELECT wallet_fk, category_fk, sub_category_fk, name FROM transactions ORDER BY transaction_pk", null).use {
+                assertTrue(it.moveToNext())
+                assertEquals("bank", it.getString(0))
+                assertEquals("car", it.getString(1))
+                assertEquals("fuel", it.getString(2))
+                assertEquals("بنزين", it.getString(3))
+                assertTrue(it.moveToNext())
+                assertEquals("cash", it.getString(0))
+                assertEquals("other", it.getString(1))
+                assertTrue(it.isNull(2))
+                assertTrue(it.moveToNext())
+                assertEquals("usd", it.getString(0))
+                assertEquals("car", it.getString(1))
+            }
+        }
+    }
+
+    @Test fun unknownAmbiguousAndIncompleteChoicesNeverUseTheDefaults() {
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            db.execSQL("INSERT INTO wallets VALUES ('duplicate','كاش','LYD')")
+            db.execSQL("INSERT INTO categories VALUES ('duplicate','وقود',0,NULL,0)")
+        }
+        for (reply in listOf("5 قهوة من حساب مجهول", "5 قهوة من حساب كاش")) {
+            assertEquals(VoiceSaveResult.ACCOUNT, VoiceExpenseStore.record(file, "a", reply, "bank", "other"))
+        }
+        for (reply in listOf("5 قهوة فئة مجهولة", "5 قهوة فئة راتب", "5 قهوة فئة وقود")) {
+            assertEquals(VoiceSaveResult.CATEGORY, VoiceExpenseStore.record(file, "a", reply, "bank", "other"))
+        }
+        assertEquals(VoiceSaveResult.FORMAT, VoiceExpenseStore.record(file, "a", "5 قهوة من حساب", "bank", "other"))
+        assertEquals(VoiceSaveResult.FORMAT, VoiceExpenseStore.record(file, "a", "5 USD قهوة من حساب شمال افريقيا", "bank", "other"))
+        assertEquals(VoiceSaveResult.ACCOUNT, VoiceExpenseStore.record(file, "a", "5 قهوة", "", ""))
+        assertEquals(VoiceSaveResult.CATEGORY, VoiceExpenseStore.record(file, "a", "5 قهوة من حساب شمال أفريقيا", "", ""))
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+            db.rawQuery("SELECT count(*) FROM transactions", null).use {
+                assertTrue(it.moveToFirst())
+                assertEquals(0, it.getInt(0))
             }
         }
     }

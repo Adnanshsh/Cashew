@@ -67,7 +67,7 @@ internal object VoiceExpenseInbox {
             return true
         }
         if (!notificationsAvailable(context, arabic)) return false
-        val token = UUID.randomUUID().toString()
+        val token = p.getString("token", null) ?: UUID.randomUUID().toString()
         if (!p.edit().putString("wallet", wallet).putString("category", category)
                 .putBoolean("arabic", arabic).putString("token", token).commit()) return false
         post(context, token, arabic)
@@ -128,10 +128,11 @@ internal object VoiceExpenseInbox {
         val name = label("مصروفات كاشيو", "Cashew expenses")
         val hint = when (result) {
             VoiceSaveResult.SAVED -> label("تم حفظ المصروف في كاشيو. تقدر تسجّل مصروف ثاني.", "Expense saved in Cashew. Ready for the next expense.")
-            VoiceSaveResult.FORMAT -> label("لم يُحفظ. ردّ بمبلغ ووصف، مثل 25 | بنزين.", "Not saved. Reply with an amount and description, such as 25 | fuel.")
-            VoiceSaveResult.ACCOUNT -> label("لم يُحفظ. اختر حسابًا وفئة صالحين في إعدادات التسجيل الصوتي.", "Not saved. Choose an available account and category in voice expense settings.")
+            VoiceSaveResult.FORMAT -> label("لم يُحفظ. تأكد من المبلغ والعملة، واذكر الحساب والفئة مرة واحدة.", "Not saved. Check the amount and currency, and name the account and category once.")
+            VoiceSaveResult.ACCOUNT -> label("لم يُحفظ. اذكر اسم الحساب كما يظهر في كاشيو، مثل «من حساب شمال أفريقيا».", "Not saved. Name exactly one existing account, for example “from account Cash”.")
+            VoiceSaveResult.CATEGORY -> label("لم يُحفظ. اذكر اسم فئة المصروف كما تظهر في كاشيو، مثل «فئة سيارة».", "Not saved. Name exactly one existing expense category, for example “category Transport”.")
             VoiceSaveResult.RETRY -> label("لم يُحفظ. جرّب إرسال المبلغ والوصف من جديد.", "Not saved. Send the amount and description again.")
-            null -> label("ردّ بالمبلغ وعلى شن صرفته، مثل 25 بنزين.", "Reply with the amount and what you spent it on, such as 25 fuel.")
+            null -> label("مثال: 25 بنزين من حساب شمال أفريقيا، فئة سيارة.", "Example: 25 fuel from account Cash, category Transport.")
         }
         val intent = Intent(context, VoiceExpenseReceiver::class.java)
             .setAction(VoiceExpenseReceiver.REPLY).setData(Uri.fromParts("cashew-voice", token, null))
