@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' as ui show TextDirection;
 import 'package:budget/colors.dart';
 import 'package:budget/database/generatePreviewData.dart';
 import 'package:budget/database/tables.dart';
@@ -172,7 +173,7 @@ class _WebhookExpenseSettingsPageState
                 controller: _url,
                 enabled: !_busy,
                 keyboardType: TextInputType.url,
-                textDirection: TextDirection.ltr,
+                textDirection: ui.TextDirection.ltr,
                 decoration: InputDecoration(
                   labelText: _label('رابط Webhook', 'Webhook URL'),
                 ),
@@ -184,7 +185,7 @@ class _WebhookExpenseSettingsPageState
                 obscureText: true,
                 autocorrect: false,
                 enableSuggestions: false,
-                textDirection: TextDirection.ltr,
+                textDirection: ui.TextDirection.ltr,
                 decoration: InputDecoration(
                   labelText: _label('رمز Webhook الخاص', 'Private webhook token'),
                   helperText: _saved?.token.isNotEmpty == true

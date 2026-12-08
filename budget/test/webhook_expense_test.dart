@@ -88,7 +88,8 @@ void main() {
     database = db;
     appStateSettings = {'sharedBudgets': false};
     final expense = WebhookExpense.fromJson(_entry);
-    expect(await importWebhookExpense(db, expense), WebhookImport.missingWallet);
+    expect(
+        await importWebhookExpense(db, expense), WebhookImport.missingWallet);
     await db.into(db.wallets).insert(TransactionWallet(
           walletPk: 'cash',
           currency: 'LYD',
@@ -105,7 +106,8 @@ void main() {
           dateCreated: DateTime(2025),
         ));
     expect(await importWebhookExpense(db, expense), WebhookImport.inserted);
-    expect(await importWebhookExpense(db, expense), WebhookImport.alreadyImported);
+    expect(
+        await importWebhookExpense(db, expense), WebhookImport.alreadyImported);
     final row = await db.select(db.transactions).getSingle();
     expect(row.amount, -25);
     expect(row.categoryFk, 'transport');
@@ -113,7 +115,8 @@ void main() {
     expect(row.paid, isTrue);
     expect(row.income, isFalse);
     await db.deleteTransaction(row.transactionPk, updateSharedEntry: false);
-    expect(await importWebhookExpense(db, expense), WebhookImport.alreadyImported);
+    expect(
+        await importWebhookExpense(db, expense), WebhookImport.alreadyImported);
     expect(await db.select(db.transactions).get(), isEmpty);
   });
 }

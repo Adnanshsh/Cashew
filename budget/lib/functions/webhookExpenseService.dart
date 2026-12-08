@@ -32,7 +32,8 @@ class WebhookConnection {
     final stored = await _storage.read(key: _connectionKey);
     if (stored == null) return const WebhookConnection(defaultWebhookUrl, '');
     final values = jsonDecode(stored) as Map<String, dynamic>;
-    return WebhookConnection(values['url'] as String, values['token'] as String);
+    return WebhookConnection(
+        values['url'] as String, values['token'] as String);
   }
 
   Future<void> save() async {
@@ -116,9 +117,13 @@ typedef WebhookSyncResult = ({int imported, int waitingForWallet});
 
 Future<WebhookImport> sendExpenseTextToWebhook(String text) async {
   final connection = await WebhookConnection.load();
-  final expense = await _withClient(connection, (api) => api.send(text));
-  return importWebhookExpense(database, expense,
-      preferredWallet: appStateSettings['selectedWalletPk'] as String?);
+  return _withClient(connection, (api) async {
+    final expense = await api.send(text);
+    final result = await importWebhookExpense(database, expense,
+        preferredWallet: appStateSettings['selectedWalletPk'] as String?);
+    await sharedPreferences.remove(api._pendingKey(text));
+    return result;
+  });
 }
 
 Future<WebhookSyncResult> syncPendingWebhookExpenses() async {
@@ -160,17 +165,20 @@ class WebhookApi {
     final endpoint = connection._endpoint();
     final token = _token();
     // Keep the same request ID on retries after a timeout or interrupted app session.
-    final digest = sha256.convert(utf8.encode('$endpoint\n$text'));
-    final pendingKey = 'webhook_pending_$digest';
+    final pendingKey = _pendingKey(text);
     final requestId = sharedPreferences.getString(pendingKey) ?? uuid.v4();
     await sharedPreferences.setString(pendingKey, requestId);
     final request = http.Request('POST', endpoint)
       ..headers['Content-Type'] = 'application/json'
-      ..body = jsonEncode({'text': text, 'requestId': requestId, 'token': token});
+      ..body =
+          jsonEncode({'text': text, 'requestId': requestId, 'token': token});
     final data = await _request(request);
-    final expense = WebhookExpense.fromJson(data['expense']);
-    await sharedPreferences.remove(pendingKey);
-    return expense;
+    return WebhookExpense.fromJson(data['expense']);
+  }
+
+  String _pendingKey(String text) {
+    final digest = sha256.convert(utf8.encode('${connection.url}\n${text.trim()}'));
+    return 'webhook_pending_$digest';
   }
 
   Stream<WebhookExpense> expenses() async* {
@@ -238,7 +246,8 @@ class WebhookApi {
       }
       if (json['ok'] != true) {
         final code = json['error'];
-        throw WebhookExpenseException(code is String ? code : 'invalid_response');
+        throw WebhookExpenseException(
+            code is String ? code : 'invalid_response');
       }
       return json;
     } on FormatException {
@@ -259,7 +268,8 @@ class WebhookApi {
 }
 
 Future<WebhookImport> importWebhookExpense(
-    FinanceDatabase db, WebhookExpense expense, {String? preferredWallet}) {
+    FinanceDatabase db, WebhookExpense expense,
+    {String? preferredWallet}) {
   return db.transaction(() async {
     final transactionPk = 'webhook-${expense.id}';
     final existing = await (db.select(db.transactions)
@@ -276,7 +286,8 @@ Future<WebhookImport> importWebhookExpense(
     final wallets = (await db.getAllWallets())
         .where((wallet) => wallet.currency?.toUpperCase() == expense.currency)
         .toList();
-    final preferred = wallets.where((wallet) => wallet.walletPk == preferredWallet);
+    final preferred =
+        wallets.where((wallet) => wallet.walletPk == preferredWallet);
     if (preferred.isEmpty && wallets.length != 1) {
       return WebhookImport.missingWallet;
     }
