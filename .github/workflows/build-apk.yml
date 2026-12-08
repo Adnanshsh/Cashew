@@ -2,7 +2,7 @@ name: Build Cashew 1Money APK
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main, master, codex/cashew-422-release ]
   pull_request:
     branches: [ main, master, fix/native-database-ui-lag ]
   workflow_dispatch:
@@ -46,6 +46,17 @@ jobs:
       - name: Get Flutter Dependencies
         working-directory: budget
         run: flutter pub get
+
+      - name: Verify webhook logging
+        run: node --test automation/apps_script/Code.test.cjs
+
+      - name: Analyze and test the Flutter webhook integration
+        working-directory: budget
+        run: |
+          for source in lib/functions/webhookExpenseService.dart lib/widgets/accountAndBackup.dart lib/pages/accountsPage.dart test/webhook_expense_test.dart; do
+            dart analyze --no-fatal-warnings "$source"
+          done
+          flutter test test/webhook_expense_test.dart
 
       - name: Test Database, Western Digits, and Swipe Selection
         working-directory: budget
