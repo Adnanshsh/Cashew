@@ -110,6 +110,8 @@ class AccountsPageState extends State<AccountsPage> {
           ),
       ],
       slivers: [
+        if (!kIsWeb)
+          const SliverToBoxAdapter(child: WebhookExpenseSettingsLink()),
         SliverFillRemaining(
           hasScrollBody: false,
           child: Center(
