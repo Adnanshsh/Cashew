@@ -1,0 +1,5 @@
+Offline transcription: whisper.cpp v1.8.3, MIT, https://github.com/ggml-org/whisper.cpp
+Bundled multilingual model: OpenAI Whisper Base (MIT), converted and quantized by the
+whisper.cpp project. Original project: https://github.com/openai/whisper
+Converted weights: https://huggingface.co/ggerganov/whisper.cpp
+No network call is made when capturing or transcribing an expense.

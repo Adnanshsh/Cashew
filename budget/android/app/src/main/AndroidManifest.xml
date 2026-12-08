@@ -12,7 +12,9 @@
   <uses-permission android:name="com.android.vending.BILLING" />
   <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"/>
   <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"/>
+  <uses-permission android:name="android.permission.RECORD_AUDIO"/>
   <queries>
+    <intent><action android:name="android.speech.RecognitionService"/></intent>
     <!-- If your app opens https URLs -->
     <intent>
       <action android:name="android.intent.action.VIEW" />
@@ -90,6 +92,25 @@
             android:permission="android.permission.BROADCAST_SMS">
             <intent-filter>
                 <action android:name="android.provider.Telephony.SMS_RECEIVED" />
+            </intent-filter>
+        </receiver>
+        <activity android:name=".PowerExpenseActivity" android:label="Cashew"
+            android:exported="false" android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Material.Light.Dialog.NoActionBar"/>
+        <service android:name=".PowerExpenseAssistant" android:label="Cashew"
+            android:exported="true" android:permission="android.permission.BIND_VOICE_INTERACTION">
+            <intent-filter><action android:name="android.service.voice.VoiceInteractionService"/></intent-filter>
+            <meta-data android:name="android.voice_interaction" android:resource="@xml/power_expense_assistant"/>
+        </service>
+        <service android:name=".PowerExpenseSessions" android:exported="true"
+            android:permission="android.permission.BIND_VOICE_INTERACTION"/>
+        <service android:name=".PowerExpenseLegacyRecognition" android:exported="false"/>
+        <provider android:name=".VoiceExpenseProvider" android:authorities="${applicationId}.voice-expenses"
+            android:exported="false" android:process=":voice_expense"/>
+        <receiver android:name=".VoiceExpenseReceiver" android:exported="false" android:process=":voice_expense">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
             </intent-filter>
         </receiver>
         <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ActionBroadcastReceiver" />
