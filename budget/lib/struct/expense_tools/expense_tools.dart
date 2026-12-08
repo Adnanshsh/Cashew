@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/databaseGlobal.dart';
@@ -5,6 +6,7 @@ import 'package:budget/struct/expense_tools/bank_sms_parser.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/pages/expense_tools/bank_sms_page.dart';
+import 'package:budget/pages/expense_tools/voice_entry_page.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/navigationFramework.dart';
 import 'package:budget/widgets/openPopup.dart';
@@ -24,13 +26,14 @@ class ExpenseTools {
   static bool _opening = false;
   static bool _quickPending = false;
   static bool _bankPending = false;
+  static bool _voicePending = false;
   static final inboxRevision = ValueNotifier<int>(0);
 
   static Future<void> initialize() async {
     if (!supported) return;
     channel.setMethodCallHandler((call) async {
-      if (call.method == 'quickEntry') _quickPending = true;
-      if (call.method == 'bankReview') _bankPending = true;
+      if (call.method != 'launchAvailable') return;
+      await _consumeLaunch();
       await _openPending();
     });
     await channel.invokeMethod('configureSms',
@@ -45,32 +48,56 @@ class ExpenseTools {
 
   static Future<void> onResume() async {
     if (!supported || !_ready) return;
-    final launch =
-        await channel.invokeMapMethod<String, dynamic>('consumeLaunch');
-    _quickPending = _quickPending || launch?['quick'] == true;
-    _bankPending = _bankPending || launch?['bank'] == true;
+    await _consumeLaunch();
+    if (_voicePending) unawaited(_openPending());
     await recordMatchingSms();
     inboxRevision.value++;
     await _openPending();
   }
 
+  static Future<void> _consumeLaunch() async {
+    final launch =
+        await channel.invokeMapMethod<String, dynamic>('consumeLaunch');
+    _quickPending = _quickPending || launch?['quick'] == true;
+    _bankPending = _bankPending || launch?['bank'] == true;
+    _voicePending = _voicePending || launch?['voice'] == true;
+  }
+
   static Future<void> _openPending() async {
     final context = navigatorKey.currentContext;
-    if (!_ready || _opening || context == null) return;
-    if (_quickPending) {
+    if (!_ready ||
+        _opening ||
+        context == null ||
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+      return;
+    }
+    if (_voicePending) {
+      _voicePending = false;
+      await voiceEntry(context);
+    } else if (_quickPending) {
       _quickPending = false;
-      // Consume native launch extras too, preventing another open on resume.
-      await channel.invokeMethod('consumeLaunch');
       await quickEntry(context);
     } else if (_bankPending) {
       _bankPending = false;
-      await channel.invokeMethod('consumeLaunch');
       _opening = true;
       try {
         await pushRoute(context, const BankSmsPage());
       } finally {
         _opening = false;
+        unawaited(_openPending());
       }
+    }
+  }
+
+  static Future<void> voiceEntry(BuildContext context) async {
+    if (!supported || _opening) return;
+    _opening = true;
+    try {
+      await pushRoute(context, const VoiceEntryPage());
+    } finally {
+      _opening = false;
+      if (_voicePending) _voicePending = false;
+      unawaited(_openPending());
     }
   }
 
@@ -87,8 +114,18 @@ class ExpenseTools {
             routesToPopAfterDelete: RoutesToPopAfterDelete.None,
           ));
     } finally {
-      _opening = false;
-      if (supported) await channel.invokeMethod('finishQuickWindow');
+      try {
+        if (supported) {
+          if (_voicePending) {
+            await channel.invokeMethod('quickWindow', {'enabled': false});
+          } else {
+            await channel.invokeMethod('finishQuickWindow');
+          }
+        }
+      } finally {
+        _opening = false;
+        if (_voicePending) unawaited(_openPending());
+      }
     }
   }
 

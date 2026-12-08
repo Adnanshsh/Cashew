@@ -112,6 +112,49 @@ class _ExpenseToolsSettingsState extends State<ExpenseToolsSettings> {
         ),
         if (ExpenseTools.supported) ...[
           ListTile(
+            leading: const Icon(Icons.mic_none_rounded),
+            title: Text(expenseText(context, 'تسجيل بالصوت', 'Voice entry')),
+            onTap: () => ExpenseTools.voiceEntry(context),
+          ),
+          ListTile(
+            leading: const Icon(Icons.power_settings_new_rounded),
+            title: Text(expenseText(context, 'التسجيل بزر الباور',
+                'Voice entry with the power button')),
+            subtitle: Text(expenseText(
+                context,
+                'اختَر Cashew كمساعد رقمي، واضبط الضغط المطوّل على زر الباور لفتح المساعد.',
+                'Choose Cashew as the digital assistant and set a long press of the power button to open it.')),
+            onTap: () async {
+              final opened = await ExpenseTools.channel
+                  .invokeMethod<bool>('openAssistantSettings');
+              if (opened != true && mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                    content: Text(expenseText(
+                        context,
+                        'ابحث عن «المساعد الرقمي» في إعدادات الهاتف.',
+                        'Search for “digital assistant” in Android settings.'))));
+              }
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.add_to_home_screen_rounded),
+            title: Text(expenseText(context, 'إضافة اختصار للشاشة الرئيسية',
+                'Add voice entry to the home screen')),
+            onTap: () async {
+              final requested = await ExpenseTools.channel
+                  .invokeMethod<bool>('pinVoiceEntry', {
+                'label': expenseText(context, 'تسجيل بالصوت', 'Voice entry'),
+              });
+              if (requested != true && mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                    content: Text(expenseText(
+                        context,
+                        'الشاشة الرئيسية على هذا الهاتف لا تدعم إضافة الاختصار.',
+                        'Your launcher does not support pinning this shortcut.'))));
+              }
+            },
+          ),
+          ListTile(
             leading: const Icon(Icons.bubble_chart_outlined),
             title: Text(expenseText(context, 'إظهار زر تسجيل المصروف العائم',
                 'Show floating expense button')),

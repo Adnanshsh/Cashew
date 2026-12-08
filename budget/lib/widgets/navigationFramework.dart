@@ -518,15 +518,31 @@ class PageNavigationFrameworkState extends State<PageNavigationFramework> {
             bottom: getHeightNavigationSidebar(context) + 15,
             end: 15,
           ),
-          child: AnimateFAB(
-            key: ValueKey(1),
-            fab: AddFAB(
-              tooltip: "add-transaction".tr(),
-              openPage: AddTransactionPage(
-                routesToPopAfterDelete: RoutesToPopAfterDelete.None,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              if (ExpenseTools.supported && currentPage == 0) ...[
+                FAB(
+                  tooltip: expenseText(context, 'تسجيل بالصوت', 'Voice entry'),
+                  iconData: Icons.mic_none_rounded,
+                  fabSize: 48,
+                  isOutlined: true,
+                  onTap: () => ExpenseTools.voiceEntry(context),
+                ),
+                const SizedBox(width: 8),
+              ],
+              AnimateFAB(
+                key: ValueKey(1),
+                fab: AddFAB(
+                  tooltip: "add-transaction".tr(),
+                  openPage: AddTransactionPage(
+                    routesToPopAfterDelete: RoutesToPopAfterDelete.None,
+                  ),
+                ),
+                condition: [0, 1, 2, 14].contains(currentPage),
               ),
-            ),
-            condition: [0, 1, 2, 14].contains(currentPage),
+            ],
           ),
         ),
       ),

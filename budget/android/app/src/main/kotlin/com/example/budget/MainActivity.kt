@@ -1,10 +1,14 @@
 package com.budget.tracker_app
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.pm.ShortcutInfo
+import android.content.pm.ShortcutManager
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -20,7 +24,9 @@ class MainActivity: FlutterFragmentActivity() {
     private var permissionResult: MethodChannel.Result? = null
     private var pendingQuick = false
     private var pendingBankReview = false
+    private var pendingVoice = false
     private var quickWindow = false
+    private val voiceSpeech by lazy { VoiceEntrySpeech(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -33,10 +39,20 @@ class MainActivity: FlutterFragmentActivity() {
         channel!!.setMethodCallHandler { call, result ->
             when (call.method) {
                 "consumeLaunch" -> {
-                    result.success(mapOf("quick" to pendingQuick, "bank" to pendingBankReview))
+                    result.success(mapOf(
+                        "quick" to pendingQuick, "bank" to pendingBankReview, "voice" to pendingVoice
+                    ))
                     pendingQuick = false
                     pendingBankReview = false
+                    pendingVoice = false
                 }
+                "listenForVoiceEntry" -> voiceSpeech.listen(result)
+                "cancelVoiceEntry" -> {
+                    voiceSpeech.cancel()
+                    result.success(null)
+                }
+                "openAssistantSettings" -> result.success(openAssistantSettings())
+                "pinVoiceEntry" -> result.success(pinVoiceEntry(call.argument<String>("label")))
                 "quickWindow" -> {
                     quickWindow = call.argument<Boolean>("enabled") == true
                     applyWindowSize()
@@ -93,16 +109,23 @@ class MainActivity: FlutterFragmentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         acceptExpenseIntent(intent)
-        if (pendingQuick) channel?.invokeMethod("quickEntry", null)
-        if (pendingBankReview) channel?.invokeMethod("bankReview", null)
+        if (pendingQuick || pendingBankReview || pendingVoice) {
+            channel?.invokeMethod("launchAvailable", null)
+        }
     }
 
     private fun acceptExpenseIntent(intent: Intent?) {
-        if (intent?.getBooleanExtra("quickExpense", false) == true) {
+        if (intent == null) return
+        if (intent.action == Intent.ACTION_ASSIST || intent.action == ACTION_VOICE_ENTRY) {
+            pendingVoice = true
+            // The assistant and launcher only open the form; ignore any supplied command text.
+            intent.action = Intent.ACTION_MAIN
+        }
+        if (intent.getBooleanExtra("quickExpense", false)) {
             pendingQuick = true
             intent.removeExtra("quickExpense")
         }
-        if (intent?.getBooleanExtra("bankReview", false) == true) {
+        if (intent.getBooleanExtra("bankReview", false)) {
             pendingBankReview = true
             intent.removeExtra("bankReview")
         }
@@ -111,6 +134,44 @@ class MainActivity: FlutterFragmentActivity() {
     override fun onResume() {
         super.onResume()
         applyWindowSize()
+    }
+
+    override fun onStop() {
+        voiceSpeech.onStop()
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        voiceSpeech.cancel()
+        super.onDestroy()
+    }
+
+    private fun openAssistantSettings(): Boolean {
+        for (action in listOf(Settings.ACTION_VOICE_INPUT_SETTINGS, Settings.ACTION_SETTINGS)) {
+            try {
+                startActivity(Intent(action))
+                return true
+            } catch (_: ActivityNotFoundException) {
+                // Some devices only expose the general Settings screen.
+            } catch (_: SecurityException) {
+                // Some devices make the assistant picker private.
+            }
+        }
+        return false
+    }
+
+    private fun pinVoiceEntry(label: String?): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || label.isNullOrBlank()) return false
+        val shortcuts = getSystemService(ShortcutManager::class.java)
+        if (shortcuts?.isRequestPinShortcutSupported != true) return false
+        return shortcuts.requestPinShortcut(
+            ShortcutInfo.Builder(this, "cashew-voice-entry")
+                .setShortLabel(label)
+                .setIcon(Icon.createWithResource(this, R.drawable.ic_voice_entry))
+                .setIntent(Intent(this, MainActivity::class.java).setAction(ACTION_VOICE_ENTRY))
+                .build(),
+            null
+        )
     }
 
     private fun applyWindowSize() {
@@ -128,9 +189,14 @@ class MainActivity: FlutterFragmentActivity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        voiceSpeech.onPermissionResult(requestCode, grantResults)
         if (requestCode == 1888) {
             permissionResult?.success(grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED)
             permissionResult = null
         }
+    }
+
+    private companion object {
+        const val ACTION_VOICE_ENTRY = "com.budget.tracker_app.VOICE_ENTRY"
     }
 }
