@@ -6,7 +6,7 @@ import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/expense_tools/expense_tools.dart';
 import 'package:budget/struct/expense_tools/voice_entry_parser.dart';
-import 'package:easy_localization/easy_localization.dart';
+import 'package:budget/widgets/openPopup.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -234,9 +234,6 @@ class _VoiceEntryPageState extends State<VoiceEntryPage> {
                     errorText:
                         problem == 'amount' ? _problemText('amount') : null,
                   ),
-                  textDirection: context.locale.languageCode == 'ar'
-                      ? TextDirection.rtl
-                      : null,
                 ),
                 if (problem != null && problem != 'amount')
                   Semantics(
