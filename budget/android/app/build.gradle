@@ -26,6 +26,47 @@ apply plugin: 'kotlin-android'
 apply plugin: 'com.google.gms.google-services'
 apply from: "$flutterRoot/packages/flutter_tools/gradle/flutter.gradle"
 
+def offlineVoiceAssets = file("$buildDir/generated/cashew-offline-voice")
+def voiceModel = new File(offlineVoiceAssets, 'offline-voice/ggml-base-q5_1.bin')
+def voiceModelHash = '422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898'
+def voiceModelUrl = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q5_1.bin?download=true'
+
+tasks.register('prepareCashewVoiceModel') {
+    inputs.property('sha256', voiceModelHash)
+    outputs.file(voiceModel)
+    outputs.upToDateWhen { false }
+    doLast {
+        def sha256 = { File f ->
+            def md = java.security.MessageDigest.getInstance('SHA-256')
+            f.withInputStream { stream ->
+                byte[] buf = new byte[65536]
+                for (int n = stream.read(buf); n > 0; n = stream.read(buf)) md.update(buf, 0, n)
+            }
+            md.digest().encodeHex().toString()
+        }
+        if (!voiceModel.isFile() || sha256(voiceModel) != voiceModelHash) {
+            voiceModel.parentFile.mkdirs()
+            def tmp = new File(voiceModel.parentFile, voiceModel.name + '.part')
+            try {
+                def http = new URL(voiceModelUrl).openConnection()
+                http.connectTimeout = 30000
+                http.readTimeout = 120000
+                http.inputStream.withCloseable { input ->
+                    tmp.withOutputStream { output -> output << input }
+                }
+                if (sha256(tmp) != voiceModelHash) throw new GradleException('Invalid Cashew voice model checksum')
+                java.nio.file.Files.move(tmp.toPath(), voiceModel.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            } finally { tmp.delete() }
+        }
+    }
+}
+tasks.configureEach {
+    if (name == 'preBuild' || (name.startsWith('merge') && name.endsWith('Assets'))) {
+        dependsOn('prepareCashewVoiceModel')
+    }
+}
+
 android {
     namespace "com.budget.tracker_app"
     compileSdkVersion 34
@@ -45,7 +86,17 @@ android {
         unitTests.includeAndroidResources = true
     }
 
+    externalNativeBuild {
+        cmake {
+            path file('src/main/cpp/CMakeLists.txt')
+            version '3.22.1'
+        }
+    }
+
+    aaptOptions { noCompress 'bin' }
+
     sourceSets {
+        main.assets.srcDir offlineVoiceAssets
         main.java.srcDirs += 'src/main/kotlin'
     }
 
