@@ -4,6 +4,7 @@ import 'package:budget/database/generatePreviewData.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/firebase_options.dart';
 import 'package:budget/functions.dart';
+import 'package:budget/functions/webhookExpenseService.dart';
 import 'package:budget/main.dart';
 import 'package:budget/pages/aboutPage.dart';
 import 'package:budget/pages/accountsPage.dart';
@@ -43,6 +44,222 @@ import 'package:shimmer/shimmer.dart';
 import 'package:universal_html/html.dart' as html;
 import 'dart:io';
 import 'package:budget/struct/randomConstants.dart';
+
+class WebhookExpenseSettingsLink extends StatelessWidget {
+  const WebhookExpenseSettingsLink({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final arabic = context.locale.languageCode == 'ar';
+    return SettingsContainerOpenPage(
+      openPage: const _WebhookExpenseSettingsPage(),
+      title: arabic ? 'تسجيل المصروفات عبر Gemini' : 'Gemini expense logging',
+      icon: Icons.record_voice_over_outlined,
+    );
+  }
+}
+
+class _WebhookExpenseSettingsPage extends StatefulWidget {
+  const _WebhookExpenseSettingsPage();
+
+  @override
+  State<_WebhookExpenseSettingsPage> createState() =>
+      _WebhookExpenseSettingsPageState();
+}
+
+class _WebhookExpenseSettingsPageState
+    extends State<_WebhookExpenseSettingsPage> {
+  final _url = TextEditingController(text: defaultWebhookUrl);
+  final _token = TextEditingController();
+  final _expense = TextEditingController();
+  late final Future<void> _loading = _load();
+  WebhookConnection? _saved;
+  bool _busy = false;
+  String? _message;
+
+  String _label(String ar, String en) =>
+      context.locale.languageCode == 'ar' ? ar : en;
+
+  Future<void> _load() async {
+    final connection = await WebhookConnection.load();
+    if (!mounted) return;
+    _saved = connection;
+    _url.text = connection.url;
+  }
+
+  Future<void> _save() async {
+    final url = _url.text.trim();
+    final replacement = _token.text.trim();
+    final existing =
+        _saved?.url == url ? (_saved?.token ?? '') : '';
+    final connection =
+        WebhookConnection(url, replacement.isEmpty ? existing : replacement);
+    await connection.save();
+    if (!mounted) return;
+    _saved = connection;
+    _token.clear();
+  }
+
+  Future<void> _run(Future<String> Function() action) async {
+    setState(() {
+      _busy = true;
+      _message = null;
+    });
+    try {
+      final message = await action();
+      if (mounted) setState(() => _message = message);
+    } on WebhookExpenseException catch (error) {
+      if (mounted) setState(() => _message = _error(error.code));
+    } catch (_) {
+      if (mounted) setState(() => _message = _error('connection_failed'));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  String _error(String code) {
+    switch (code) {
+      case 'invalid_url':
+        return _label('أدخل رابط نشر Apps Script المنتهي بـ /exec.',
+            'Enter the Apps Script deployment URL ending in /exec.');
+      case 'missing_token':
+      case 'unauthorized':
+        return _label('تحقق من رمز WEBHOOK_TOKEN وإعدادات النشر.',
+            'Check the WEBHOOK_TOKEN and the deployment settings.');
+      case 'invalid_request':
+      case 'unrecognized_expense':
+        return _label('اكتب مصروفًا واحدًا مع مبلغ ووصف.',
+            'Enter one expense with an amount and description.');
+      case 'gemini_model_unavailable':
+      case 'gemini_quota':
+      case 'gemini_request_failed':
+      case 'missing_gemini_key':
+        return _label('تعذّر التحليل في Gemini. راجع إعدادات المفتاح والنموذج.',
+            'Gemini could not parse the request. Check the API key and model.');
+      default:
+        return _label('تعذّر إتمام العملية. جرّب المزامنة أو أعد المحاولة.',
+            'The operation could not finish. Try syncing or retry the request.');
+    }
+  }
+
+  @override
+  void dispose() {
+    _url.dispose();
+    _token.dispose();
+    _expense.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(_label('تسجيل المصروفات عبر Gemini', 'Gemini expense logging')),
+      ),
+      body: FutureBuilder<void>(
+        future: _loading,
+        builder: (context, state) {
+          if (state.hasError) {
+            return Center(child: Text(_error('connection_failed')));
+          }
+          if (state.connectionState != ConnectionState.done) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          return ListView(
+            padding: const EdgeInsets.all(20),
+            children: [
+              TextField(
+                controller: _url,
+                enabled: !_busy,
+                keyboardType: TextInputType.url,
+                textDirection: TextDirection.ltr,
+                decoration: InputDecoration(
+                  labelText: _label('رابط Webhook', 'Webhook URL'),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _token,
+                enabled: !_busy,
+                obscureText: true,
+                autocorrect: false,
+                enableSuggestions: false,
+                textDirection: TextDirection.ltr,
+                decoration: InputDecoration(
+                  labelText: _label('رمز Webhook الخاص', 'Private webhook token'),
+                  helperText: _saved?.token.isNotEmpty == true
+                      ? _label('تم حفظ الرمز على هذا الجهاز.', 'Token saved on this device.')
+                      : 'WEBHOOK_TOKEN',
+                ),
+              ),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton(
+                  onPressed: _busy ? null : () => _run(() async {
+                    await _save();
+                    return _label('تم حفظ إعدادات Webhook.', 'Webhook settings saved.');
+                  }),
+                  child: Text(_label('حفظ الإعدادات', 'Save settings')),
+                ),
+              ),
+              const Divider(height: 32),
+              TextField(
+                controller: _expense,
+                enabled: !_busy,
+                maxLength: 500,
+                maxLines: 3,
+                decoration: InputDecoration(
+                  labelText: _label('المصروف', 'Expense'),
+                  hintText: _label('صرفت 25 دينار بنزين', 'I spent 25 dinars on fuel'),
+                  helperText: _label('تقدر تملي المصروف بميكروفون لوحة المفاتيح.',
+                      'Use your keyboard microphone to dictate.'),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 12,
+                runSpacing: 8,
+                children: [
+                  FilledButton(
+                    onPressed: _busy ? null : () => _run(() async {
+                      final input = _expense.text;
+                      await _save();
+                      final result = await sendExpenseTextToWebhook(input);
+                      if (mounted) _expense.clear();
+                      return result == WebhookImport.missingWallet
+                          ? _label('تم الحفظ في Google Sheets. اختر حسابًا بنفس العملة في كاشيو ثم زامن.',
+                              'Saved in Google Sheets. Select a Cashew account in the same currency, then sync.')
+                          : _label('تم تسجيل المصروف.', 'Expense recorded.');
+                    }),
+                    child: Text(_label('سجّل المصروف', 'Log expense')),
+                  ),
+                  OutlinedButton(
+                    onPressed: _busy ? null : () => _run(() async {
+                      await _save();
+                      final result = await syncPendingWebhookExpenses();
+                      return _label(
+                          'تم استيراد ${result.imported} مصروف. ${result.waitingForWallet} بانتظار حساب مطابق.',
+                          'Imported ${result.imported}. Waiting for a matching account: ${result.waitingForWallet}.');
+                    }),
+                    child: Text(_label('مزامنة الآن', 'Sync now')),
+                  ),
+                ],
+              ),
+              if (_busy) const Padding(
+                padding: EdgeInsets.only(top: 12),
+                child: LinearProgressIndicator(),
+              ),
+              if (_message != null) Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Semantics(liveRegion: true, child: Text(_message!)),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
 
 Future<bool> checkConnection() async {
   late bool isConnected;

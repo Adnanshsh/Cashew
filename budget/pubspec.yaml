@@ -21,6 +21,9 @@ environment:
   sdk: ">= 3.0.0"
 
 dependencies:
+  crypto: ^3.0.3
+  flutter_secure_storage: ^9.2.4
+  http: ^0.13.6
   flutter:
     sdk: flutter
   simple_animations: ^5.0.2
