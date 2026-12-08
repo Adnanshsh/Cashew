@@ -64,7 +64,7 @@ internal data class VoiceExpense(val amount: Double, val title: String) {
     }
 }
 
-internal enum class VoiceSaveResult { SAVED, FORMAT, ACCOUNT, CATEGORY, RETRY }
+internal enum class VoiceSaveResult { SAVED, FORMAT, ACCOUNT, CATEGORY, RETRY, LOCKED }
 
 internal data class VoiceExpenseReply(val expense: String, val account: String?, val category: String?) {
     companion object {
@@ -109,13 +109,13 @@ internal object VoiceExpenseStore {
     private data class Category(val id: String, val name: String, val parentId: String?)
 
     // Use the same SQLite file as Drift. Never create an empty ledger from a receiver.
-    fun record(file: File, token: String, text: String, wallet: String, fallback: String): VoiceSaveResult {
+    fun record(file: File, token: String, text: String, wallet: String, fallback: String, requireAccount: Boolean = false): VoiceSaveResult {
         if (!file.isFile) return VoiceSaveResult.ACCOUNT
         val flags = SQLiteDatabase.OPEN_READWRITE or SQLiteDatabase.NO_LOCALIZED_COLLATORS
         return SQLiteDatabase.openDatabase(file.path, null, flags).use { db ->
             db.beginTransaction()
             try {
-                val result = insert(db, token, text, wallet, fallback)
+                val result = insert(db, token, text, wallet, fallback, requireAccount)
                 db.setTransactionSuccessful()
                 result
             } finally {
@@ -124,12 +124,13 @@ internal object VoiceExpenseStore {
         }
     }
 
-    private fun insert(db: SQLiteDatabase, token: String, text: String, wallet: String, fallback: String): VoiceSaveResult {
+    private fun insert(db: SQLiteDatabase, token: String, text: String, wallet: String, fallback: String, requireAccount: Boolean = false): VoiceSaveResult {
         val key = "voice-$token"
         if (db.stringValue("SELECT transaction_pk FROM transactions WHERE transaction_pk = ?", key) != null) {
             return VoiceSaveResult.SAVED
         }
         val reply = VoiceExpenseReply.parse(text) ?: return VoiceSaveResult.FORMAT
+        if (requireAccount && reply.account == null) return VoiceSaveResult.ACCOUNT
         val account = resolveWallet(db, wallet, reply.account) ?: return VoiceSaveResult.ACCOUNT
         val expense = VoiceExpense.parse(reply.expense, account.currency) ?: return VoiceSaveResult.FORMAT
         val category = resolveCategory(db, fallback, reply.category, expense.title)

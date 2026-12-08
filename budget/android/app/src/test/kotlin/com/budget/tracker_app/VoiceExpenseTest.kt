@@ -45,6 +45,39 @@ class VoiceExpenseTest {
         }
     }
 
+    @Test fun powerExpenseRequiresUnambiguousWalletCategoryAndAmount() {
+        val parsed = checkNotNull(PowerExpenseCommand.normalize(
+            "سجّل عشرة دنانير مصروف بنزين من محفظة شمال أفريقيا"))
+        assertEquals(VoiceSaveResult.SAVED, VoiceExpenseStore.record(file, "power-1", parsed, "", "", true))
+        assertEquals(VoiceSaveResult.SAVED, VoiceExpenseStore.record(file, "power-1", parsed, "", "", true))
+        val other = checkNotNull(PowerExpenseCommand.normalize("سجل ٢٥ دينار ونص قهوة من حساب كاش فئة أخرى"))
+        assertEquals(VoiceSaveResult.SAVED, VoiceExpenseStore.record(file, "power-2", other, "", "", true))
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+            db.rawQuery("SELECT amount, wallet_fk, category_fk FROM transactions ORDER BY transaction_pk", null).use {
+                assertEquals(2, it.count)
+                assertTrue(it.moveToNext())
+                assertEquals(-10.0, it.getDouble(0), 0.0)
+                assertEquals("bank", it.getString(1))
+                assertEquals("car", it.getString(2))
+                assertTrue(it.moveToNext())
+                assertEquals(-25.5, it.getDouble(0), 0.0)
+                assertEquals("cash", it.getString(1))
+                assertEquals("other", it.getString(2))
+            }
+        }
+        for (bad in listOf(
+            "سجل 25 دينار قهوة ونص من محفظة كاش",
+            "سجل 10 جنيه بنزين من محفظة كاش",
+            "سجل 2 دينار قهوة",
+            "سجل 25.4 دينار ونص بنزين من محفظة كاش",
+            "سجل 10 دينار قهوة من محفظة كاش من حساب الدولار",
+        )) assertNull(bad, PowerExpenseCommand.normalize(bad))
+        assertEquals(VoiceSaveResult.ACCOUNT, VoiceExpenseStore.record(file, "power-3",
+            "2 دينار قهوة", "cash", "other", true))
+        assertEquals(VoiceSaveResult.CATEGORY, VoiceExpenseStore.record(file, "power-4",
+            "2 دينار قهوة من حساب كاش", "", "", true))
+    }
+
     @Test fun parsesVoiceAndStructuredReplies() {
         assertEquals(VoiceExpense(25.5, "البنزين"), VoiceExpense.parse("صرفت ٢٥٫٥٠٠ دينار على البنزين", "LYD"))
         assertEquals(VoiceExpense(12.75, "باقة 4G"), VoiceExpense.parse("۱۲.۷۵ | باقة 4G", "LYD"))

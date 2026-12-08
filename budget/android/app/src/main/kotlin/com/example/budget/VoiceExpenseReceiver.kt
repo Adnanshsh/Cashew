@@ -131,6 +131,7 @@ internal object VoiceExpenseInbox {
             VoiceSaveResult.FORMAT -> label("لم يُحفظ. تأكد من المبلغ والعملة، واذكر الحساب والفئة مرة واحدة.", "Not saved. Check the amount and currency, and name the account and category once.")
             VoiceSaveResult.ACCOUNT -> label("لم يُحفظ. اذكر اسم الحساب كما يظهر في كاشيو، مثل «من حساب شمال أفريقيا».", "Not saved. Name exactly one existing account, for example “from account Cash”.")
             VoiceSaveResult.CATEGORY -> label("لم يُحفظ. اذكر اسم فئة المصروف كما تظهر في كاشيو، مثل «فئة سيارة».", "Not saved. Name exactly one existing expense category, for example “category Transport”.")
+            VoiceSaveResult.LOCKED -> label("افتح قفل الجهاز.", "Unlock the device.")
             VoiceSaveResult.RETRY -> label("لم يُحفظ. جرّب إرسال المبلغ والوصف من جديد.", "Not saved. Send the amount and description again.")
             null -> label("مثال: 25 بنزين من حساب شمال أفريقيا، فئة سيارة.", "Example: 25 fuel from account Cash, category Transport.")
         }

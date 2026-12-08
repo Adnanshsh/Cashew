@@ -6,6 +6,9 @@ import android.content.Context
 import android.database.Cursor
 import android.net.Uri
 import android.os.Bundle
+import android.os.Binder
+import android.os.Process
+import java.io.File
 
 /** Keep the system SQLite writer in a different process from Drift's bundled SQLite.
  * All inbox preferences are owned by this process, including when the Flutter UI configures it.
@@ -24,6 +27,26 @@ class VoiceExpenseProvider : ContentProvider() {
                 }
                 "configure" -> putBoolean("ok", VoiceExpenseInbox.configure(app, extras?.getString("wallet"),
                     extras?.getString("category"), extras?.getBoolean("arabic") == true))
+                "savePowerExpense" -> {
+                    val result = if (Binder.getCallingUid() != Process.myUid()) VoiceSaveResult.RETRY
+                    else if (powerExpenseLocked(app)) VoiceSaveResult.LOCKED
+                    else {
+                        val command = extras?.getString("command")
+                        val token = extras?.getString("token")
+                        if (command == null || token == null ||
+                            !Regex("[a-f0-9-]{36}").matches(token)) VoiceSaveResult.FORMAT
+                        else try {
+                            val file = File(app.getDir("flutter", Context.MODE_PRIVATE), "db.sqlite")
+                            VoiceExpenseStore.record(file, token, command, "", "", requireAccount = true)
+                        } catch (_: android.database.SQLException) {
+                            VoiceSaveResult.RETRY
+                        }
+                    }
+                    if (result == VoiceSaveResult.SAVED) {
+                        app.contentResolver.notifyChange(uri(app), null, false)
+                    }
+                    putString("result", result.name)
+                }
                 "restore" -> VoiceExpenseInbox.restore(app)
                 else -> throw IllegalArgumentException("Unknown voice expense setting")
             }
