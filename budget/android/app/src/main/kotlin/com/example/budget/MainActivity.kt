@@ -22,6 +22,7 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity: FlutterFragmentActivity() {
     private var channel: MethodChannel? = null
     private var permissionResult: MethodChannel.Result? = null
+    private var assistantSetupResult: MethodChannel.Result? = null
     private var pendingQuick = false
     private var pendingBankReview = false
     private var pendingVoice = false
@@ -35,6 +36,7 @@ class MainActivity: FlutterFragmentActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        VoiceCaptureWriter.attachApp(flutterEngine)
         channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "cashew/expense_tools")
         channel!!.setMethodCallHandler { call, result ->
             when (call.method) {
@@ -51,7 +53,7 @@ class MainActivity: FlutterFragmentActivity() {
                     voiceSpeech.cancel()
                     result.success(null)
                 }
-                "openAssistantSettings" -> result.success(openAssistantSettings())
+                "openAssistantSettings" -> prepareAssistantSettings(result)
                 "pinVoiceEntry" -> result.success(pinVoiceEntry(call.argument<String>("label")))
                 "quickWindow" -> {
                     quickWindow = call.argument<Boolean>("enabled") == true
@@ -105,6 +107,11 @@ class MainActivity: FlutterFragmentActivity() {
         }
     }
 
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        VoiceCaptureWriter.detachApp(flutterEngine)
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -116,9 +123,8 @@ class MainActivity: FlutterFragmentActivity() {
 
     private fun acceptExpenseIntent(intent: Intent?) {
         if (intent == null) return
-        if (intent.action == Intent.ACTION_ASSIST || intent.action == ACTION_VOICE_ENTRY) {
+        if (intent.action == ACTION_VOICE_ENTRY) {
             pendingVoice = true
-            // The assistant and launcher only open the form; ignore any supplied command text.
             intent.action = Intent.ACTION_MAIN
         }
         if (intent.getBooleanExtra("quickExpense", false)) {
@@ -143,7 +149,21 @@ class MainActivity: FlutterFragmentActivity() {
 
     override fun onDestroy() {
         voiceSpeech.cancel()
+        assistantSetupResult?.success(false)
+        assistantSetupResult = null
         super.onDestroy()
+    }
+
+    private fun prepareAssistantSettings(result: MethodChannel.Result) {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED) {
+            result.success(openAssistantSettings())
+        } else if (assistantSetupResult == null) {
+            assistantSetupResult = result
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_ASSISTANT_MIC)
+        } else {
+            result.success(false)
+        }
     }
 
     private fun openAssistantSettings(): Boolean {
@@ -190,6 +210,11 @@ class MainActivity: FlutterFragmentActivity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         voiceSpeech.onPermissionResult(requestCode, grantResults)
+        if (requestCode == REQUEST_ASSISTANT_MIC) {
+            val pending = assistantSetupResult
+            assistantSetupResult = null
+            pending?.success(openAssistantSettings())
+        }
         if (requestCode == 1888) {
             permissionResult?.success(grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED)
             permissionResult = null
@@ -198,5 +223,6 @@ class MainActivity: FlutterFragmentActivity() {
 
     private companion object {
         const val ACTION_VOICE_ENTRY = "com.budget.tracker_app.VOICE_ENTRY"
+        const val REQUEST_ASSISTANT_MIC = 1890
     }
 }

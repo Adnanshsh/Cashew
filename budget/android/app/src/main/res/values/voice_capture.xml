@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voice_capture_channel">Voice capture</string>
+    <string name="voice_capture_listening">Listening for a transaction</string>
+    <string name="voice_capture_saved">Transaction recorded</string>
+    <string name="voice_capture_amount">The amount was unclear</string>
+    <string name="voice_capture_wallet">The wallet was unclear</string>
+    <string name="voice_capture_category">The category was unclear</string>
+    <string name="voice_capture_currency">The amount and wallet use different currencies</string>
+    <string name="voice_capture_no_match">No transaction was heard</string>
+    <string name="voice_capture_unsupported">Say one expense or specify who owes the debt</string>
+    <string name="voice_capture_permission">Enable microphone access for Cashew</string>
+    <string name="voice_capture_app_locked">Cashew app lock is enabled</string>
+    <string name="voice_capture_device_locked">Unlock the phone to record</string>
+    <string name="voice_capture_unavailable">Could not record the transaction</string>
+</resources>

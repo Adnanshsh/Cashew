@@ -8,6 +8,8 @@ class VoiceEntryDraft {
     required this.walletPk,
     required this.needsWallet,
     required this.categoryPk,
+    this.currencyCode,
+    this.isSupported = true,
   });
 
   // A debt command without a clear direction needs a choice before review.
@@ -17,6 +19,8 @@ class VoiceEntryDraft {
   final String? walletPk;
   final bool needsWallet;
   final String? categoryPk;
+  final String? currencyCode;
+  final bool isSupported;
 }
 
 VoiceEntryDraft parseVoiceEntry(
@@ -25,6 +29,7 @@ VoiceEntryDraft parseVoiceEntry(
   Map<String, String> expenseCategories = const {},
   Map<String, String> incomeCategories = const {},
   VoiceEntryKind? chosenKind,
+  bool automatic = false,
 }) {
   final tokens = _words.allMatches(transcript).toList();
   final words = tokens.map((m) => _normalize(m[0]!)).toList();
@@ -34,18 +39,30 @@ VoiceEntryDraft parseVoiceEntry(
     used.add(start++);
   }
 
-  final amount = _findAmount(words, tokens, transcript, start);
+  final categoryMarkers = [
+    for (var i = start; i < words.length; i++)
+      if (_categoryMarkers.contains(words[i])) i,
+  ];
+  final categoryMarker = categoryMarkers.isEmpty ? null : categoryMarkers.first;
+  final directionWords =
+      categoryMarker == null ? words : words.sublist(0, categoryMarker);
+  final amount =
+      _findAmount(words, tokens, transcript, start, automatic: automatic);
+  String? currencyCode;
   if (amount != null) {
     used.addAll(List.generate(amount.length, (i) => amount.start + i));
     for (var i = amount.start + amount.length;
-        i < words.length && _currencyWords.contains(words[i]);
+        i < words.length &&
+            (_currencyWords.contains(words[i]) ||
+                _currencyCodes.containsKey(words[i]));
         i++) {
       used.add(i);
+      currencyCode = _currencyCodes[words[i]] ?? currencyCode;
     }
   }
 
-  final borrowed = _findPhrases(words, _borrowedPhrases, used);
-  final lent = _findPhrases(words, _lentPhrases, used);
+  final borrowed = _findPhrases(directionWords, _borrowedPhrases, used);
+  final lent = _findPhrases(directionWords, _lentPhrases, used);
   if (amount?.start == start + 1) {
     if (words[start] == 'علي') borrowed.add(start);
     if (words[start] == 'لي') lent.add(start);
@@ -57,28 +74,56 @@ VoiceEntryDraft parseVoiceEntry(
               ? VoiceEntryKind.lent
               : borrowed.isNotEmpty ||
                       lent.isNotEmpty ||
-                      words.any(_debtWords.contains)
+                      directionWords.any(_debtWords.contains)
                   ? null
                   : VoiceEntryKind.expense);
   used.addAll(borrowed);
   used.addAll(lent);
   if (kind != VoiceEntryKind.expense) {
-    used.addAll(Iterable<int>.generate(words.length)
+    used.addAll(Iterable<int>.generate(directionWords.length)
         .where((i) => _debtWords.contains(words[i])));
   }
 
   final accountPosition = _accountStart(words, used, kind);
-  final account = accountPosition == null
-      ? null
-      : _findLabel(words, wallets, used,
-          aliases: _accountAliases, start: accountPosition.first);
-  if (account != null) {
-    used.addAll(List.generate(account.length, (i) => account.start + i));
+  var account =
+      accountPosition == null && !(automatic && kind == VoiceEntryKind.expense)
+          ? null
+          : _findLabel(words, wallets, used,
+              aliases: _accountAliases,
+              start: accountPosition?.first,
+              rejectSeparateMatches: automatic);
+  if (account == null &&
+      accountPosition != null &&
+      _accountLabels.contains(words[accountPosition.markers.last])) {
+    // A wallet can itself be called "Bank" (the default name) or "المصرف".
+    account = _findLabel(words, wallets, used,
+        aliases: _accountAliases, start: accountPosition.markers.last);
+  }
+  final matchedAccount = account;
+  if (matchedAccount != null) {
+    used.addAll(
+        List.generate(matchedAccount.length, (i) => matchedAccount.start + i));
   }
   if (accountPosition != null && account != null) {
     used.addAll(accountPosition.markers);
   }
 
+  final category = kind == null || (automatic && categoryMarkers.length > 1)
+      ? null
+      : _findLabel(
+          words,
+          kind == VoiceEntryKind.borrowed
+              ? incomeCategories
+              : expenseCategories,
+          used,
+          aliases: _categoryAliases,
+          start: categoryMarker == null ? null : categoryMarker + 1,
+          rejectSeparateMatches: automatic,
+        );
+  if (categoryMarker != null) used.add(categoryMarker);
+  if (automatic && category != null) {
+    used.addAll(List.generate(category.length, (i) => category.start + i));
+  }
   final title = [
     for (var i = start; i < words.length; i++)
       if (!used.contains(i)) tokens[i][0]!,
@@ -88,16 +133,6 @@ VoiceEntryDraft parseVoiceEntry(
       _personMarkers.contains(_normalize(title.first))) {
     title.removeAt(0);
   }
-  final category = kind == null
-      ? null
-      : _findLabel(
-          words,
-          kind == VoiceEntryKind.borrowed
-              ? incomeCategories
-              : expenseCategories,
-          used,
-          aliases: _categoryAliases,
-        );
   return VoiceEntryDraft(
     kind: kind,
     amount: amount?.value,
@@ -105,6 +140,8 @@ VoiceEntryDraft parseVoiceEntry(
     walletPk: account?.id,
     needsWallet: accountPosition != null && account == null,
     categoryPk: category?.id,
+    currencyCode: currencyCode,
+    isSupported: !automatic || !words.any(_unsupportedAutomaticWords.contains),
   );
 }
 
@@ -156,8 +193,49 @@ const _currencyWords = {
   'جني',
   'جنيها',
   'جنيهات',
-  'ليبي',
-  'lyd',
+};
+const _currencyCodes = {
+  'ليبي': 'LYD',
+  'lyd': 'LYD',
+  'مصري': 'EGP',
+  'egp': 'EGP',
+  'دولار': 'USD',
+  'دولارات': 'USD',
+  'امريكي': 'USD',
+  'usd': 'USD',
+  'يورو': 'EUR',
+  'eur': 'EUR',
+  'تونسي': 'TND',
+  'tnd': 'TND',
+  'جزائري': 'DZD',
+  'dzd': 'DZD',
+  'سعودي': 'SAR',
+  'sar': 'SAR',
+};
+const _categoryMarkers = {'فئه', 'الفئه', 'تصنيف', 'التصنيف', 'category'};
+const _unsupportedAutomaticWords = {
+  'او',
+  'لا',
+  'ما',
+  'مش',
+  'تسجلش',
+  'تسجليش',
+  'الغ',
+  'الغي',
+  'احذف',
+  'امسح',
+  'عدل',
+  'تعديل',
+  'تحويل',
+  'حول',
+  'دخل',
+  'ايراد',
+  'سداد',
+  'سددت',
+  'cancel',
+  'undo',
+  'transfer',
+  'income',
 };
 const _debtWords = {'دين', 'ديون', 'قرض', 'سلفه', 'debt', 'loan'};
 const _personMarkers = {'من', 'ل', 'عند', 'على', 'الي', 'for', 'from', 'to'};
@@ -267,16 +345,19 @@ String _withoutArticle(String word) {
 }
 
 bool _matches(List<String> words, List<String> label, int start, Set<int> used,
-    {bool ignoreArticle = false}) {
+    {bool ignoreArticle = false, bool allowConjunction = false}) {
   if (start + label.length > words.length) return false;
   for (var i = 0; i < label.length; i++) {
+    if (used.contains(start + i)) return false;
     final word = words[start + i];
-    if (used.contains(start + i) ||
-        (word != label[i] &&
-            (!ignoreArticle ||
-                _withoutArticle(word) != _withoutArticle(label[i])))) {
-      return false;
-    }
+    if (word == label[i]) continue;
+    if (!ignoreArticle) return false;
+    final name = _withoutArticle(label[i]);
+    if (_withoutArticle(word) == name) continue;
+    if (allowConjunction &&
+        word.startsWith('و') &&
+        _withoutArticle(word.substring(1)) == name) continue;
+    return false;
   }
   return true;
 }
@@ -287,9 +368,11 @@ bool _matches(List<String> words, List<String> label, int start, Set<int> used,
   Set<int> used, {
   required List<List<String>> Function(List<String>) aliases,
   int? start,
+  bool rejectSeparateMatches = false,
 }) {
   var bestScore = 0;
   final matches = <String, ({String id, int start, int length})>{};
+  final occurrences = <({String id, int start, int length})>[];
   for (final entry in labels.entries) {
     final name =
         _words.allMatches(entry.value).map((m) => _normalize(m[0]!)).toList();
@@ -298,19 +381,30 @@ bool _matches(List<String> words, List<String> label, int start, Set<int> used,
       for (var i = start ?? 0;
           i < (start == null ? words.length : start + 1);
           i++) {
-        if (!_matches(words, label, i, used, ignoreArticle: true)) continue;
+        if (!_matches(words, label, i, used,
+            ignoreArticle: true,
+            allowConjunction: rejectSeparateMatches)) continue;
         final exact = _matches(words, label, i, used);
+        final occurrence = (id: entry.key, start: i, length: label.length);
+        if (rejectSeparateMatches) occurrences.add(occurrence);
         final score =
             label.length * 4 + (label == name ? 2 : 0) + (exact ? 1 : 0);
         if (score < bestScore) continue;
         if (score > bestScore) matches.clear();
         bestScore = score;
-        matches.putIfAbsent(
-            entry.key, () => (id: entry.key, start: i, length: label.length));
+        matches.putIfAbsent(entry.key, () => occurrence);
       }
     }
   }
-  return matches.length == 1 ? matches.values.single : null;
+  if (matches.length != 1) return null;
+  final match = matches.values.single;
+  if (occurrences.any((other) =>
+      other.id != match.id &&
+      (other.start >= match.start + match.length ||
+          match.start >= other.start + other.length))) {
+    return null;
+  }
+  return match;
 }
 
 const _units = {
@@ -402,6 +496,23 @@ const _hundreds = {
   'الفين': 2000,
 };
 
+const _unparsedAmountWords = {
+  'الاف',
+  'ملايين',
+  'مليون',
+  'مليار',
+  'مئات',
+  'فاصله',
+  'فاصلهعشريه',
+  'ربع',
+  'ثلث',
+  'نص',
+  'نصف',
+  'قرش',
+  'قروش',
+};
+final _possibleThousands = RegExp(r'^\d{1,3}[,،]\d{3}$');
+
 double? _decimal(String word) {
   if (!RegExp(r'^\d').hasMatch(word)) return null;
   final standardized =
@@ -451,14 +562,28 @@ double? _decimal(String word) {
   return value == null ? null : (value: value.toDouble(), length: 1);
 }
 
-({double value, int start, int length})? _findAmount(List<String> words,
-    List<RegExpMatch> tokens, String transcript, int start) {
+({double value, int start, int length})? _findAmount(
+    List<String> words, List<RegExpMatch> tokens, String transcript, int start,
+    {bool automatic = false}) {
   ({double value, int start, int length})? amount;
   for (var i = start; i < words.length; i++) {
     final numeric = _decimal(words[i]);
     final number =
         numeric == null ? _spokenNumber(words, i) : (value: numeric, length: 1);
+    if (automatic && number == null) {
+      final word = words[i];
+      final remainder = word.startsWith('و') ? word.substring(1) : word;
+      if (_unparsedAmountWords.contains(remainder) ||
+          _units.containsKey(remainder) ||
+          _teens.containsKey(remainder) ||
+          _tens.containsKey(remainder) ||
+          _hundreds.containsKey(remainder) ||
+          RegExp(r'^\d').hasMatch(word)) {
+        return null;
+      }
+    }
     if (number == null) continue;
+    if (automatic && _possibleThousands.hasMatch(words[i])) return null;
     if (amount != null || (i > 0 && {'ناقص', 'سالب'}.contains(words[i - 1])))
       return null;
     final offset = tokens[i].start;

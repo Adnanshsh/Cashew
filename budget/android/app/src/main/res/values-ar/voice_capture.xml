@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voice_capture_channel">التسجيل بالصوت</string>
+    <string name="voice_capture_listening">نسمع فيك</string>
+    <string name="voice_capture_saved">تم تسجيل العملية</string>
+    <string name="voice_capture_amount">المبلغ مش واضح</string>
+    <string name="voice_capture_wallet">المحفظة مش واضحة</string>
+    <string name="voice_capture_category">الفئة مش واضحة</string>
+    <string name="voice_capture_currency">عملة المبلغ تختلف عن عملة المحفظة</string>
+    <string name="voice_capture_no_match">ما سمعناش تفاصيل العملية</string>
+    <string name="voice_capture_unsupported">قول مصروف واحد أو حدّد اتجاه الدين</string>
+    <string name="voice_capture_permission">فعّل إذن الميكروفون لكاشيو</string>
+    <string name="voice_capture_app_locked">قفل كاشيو مفعّل</string>
+    <string name="voice_capture_device_locked">افتح قفل الهاتف للتسجيل</string>
+    <string name="voice_capture_unavailable">تعذّر تسجيل العملية</string>
+</resources>

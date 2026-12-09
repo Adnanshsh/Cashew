@@ -3,6 +3,7 @@ import 'package:budget/struct/expense_tools/pasted_bank_transactions.dart';
 import 'dart:async';
 import 'package:budget/struct/expense_tools/spending_transactions.dart';
 import 'package:budget/struct/expense_tools/spending_cycle.dart';
+import 'package:budget/struct/expense_tools/voice_capture.dart';
 import 'dart:io';
 
 import 'package:budget/database/platform/native.dart' as native;
@@ -89,6 +90,103 @@ void main() {
     } finally {
       await rows.cancel();
     }
+  });
+
+  Future<void> addVoiceAccountsAndCategories(FinanceDatabase db) async {
+    final now = DateTime(2026, 12, 1);
+    for (final wallet in [
+      ('ncb', 'مصرف شمال أفريقيا'),
+      ('bank', 'Bank'),
+    ]) {
+      await db.into(db.wallets).insert(TransactionWallet(
+          walletPk: wallet.$1,
+          name: wallet.$2,
+          dateCreated: now,
+          order: 0,
+          currency: 'LYD',
+          decimals: 3));
+    }
+    for (final category in [
+      ('food', 'البقالة', false),
+      ('dining', 'مطاعم', false),
+      ('lent', 'قرض', false),
+      ('borrowed', 'اقتراض', true),
+    ]) {
+      await db.into(db.categories).insert(TransactionCategory(
+          categoryPk: category.$1,
+          name: category.$2,
+          dateCreated: now,
+          order: 0,
+          income: category.$3));
+    }
+  }
+
+  test('voice captures persist the explicit fields and are safe to retry',
+      () async {
+    final db = await openDatabase('voice-captures');
+    await addVoiceAccountsAndCategories(db);
+    final command = 'سجّل 20 جني من شمال أفريقيا بقالة';
+    final saves = await Future.wait([
+      saveVoiceCapture(db, 'voice-1', command),
+      saveVoiceCapture(db, 'voice-1', command),
+      saveVoiceCapture(db, 'voice-2', '٢٠ Bank بقالة'),
+    ]);
+    expect(saves, everyElement(VoiceCaptureResult.saved));
+    await closeDatabase(db);
+    final reopened = await openDatabase('voice-captures');
+    final rows = await reopened.select(reopened.transactions).get();
+    expect(
+        rows.map((row) =>
+            (row.transactionPk, row.amount, row.walletFk, row.categoryFk)),
+        unorderedEquals([
+          ('voice-1', -20.0, 'ncb', 'food'),
+          ('voice-2', -20.0, 'bank', 'food'),
+        ]));
+    expect(rows.every((row) => row.paid && !row.income && row.type == null),
+        isTrue);
+  });
+
+  test('voice captures preserve both debt directions', () async {
+    final db = await openDatabase('voice-debts');
+    await addVoiceAccountsAndCategories(db);
+    expect(
+        await saveVoiceCapture(db, 'borrowed-1',
+            'دين عليّ 50 من محفظة شمال أفريقيا فئة اقتراض لسالم'),
+        VoiceCaptureResult.saved);
+    expect(
+        await saveVoiceCapture(
+            db, 'lent-1', 'دين لي 40 من محفظة شمال أفريقيا فئة قرض لمريم'),
+        VoiceCaptureResult.saved);
+    final rows = await db.select(db.transactions).get();
+    expect(
+        rows.map(
+            (row) => (row.amount, row.income, row.type, row.name, row.paid)),
+        unorderedEquals([
+          (50.0, true, TransactionSpecialType.debt, 'لسالم', true),
+          (-40.0, false, TransactionSpecialType.credit, 'لمريم', true),
+        ]));
+  });
+
+  test('automatic captures do not write unclear or contradictory commands',
+      () async {
+    final db = await openDatabase('voice-rejected');
+    await addVoiceAccountsAndCategories(db);
+    final cases = {
+      '20 بقالة': VoiceCaptureResult.wallet,
+      '20 محفظة شمال أفريقيا': VoiceCaptureResult.category,
+      '20 من شمال أفريقيا بقالة ومطاعم': VoiceCaptureResult.category,
+      '20 دولار من شمال أفريقيا بقالة': VoiceCaptureResult.currency,
+      '20 أو 30 من شمال أفريقيا بقالة': VoiceCaptureResult.unsupported,
+      'لا تسجل 20 من شمال أفريقيا بقالة': VoiceCaptureResult.unsupported,
+      'دين 20 من محفظة شمال أفريقيا فئة قرض': VoiceCaptureResult.unsupported,
+      'ثلاثة آلاف من شمال أفريقيا بقالة': VoiceCaptureResult.amount,
+      '20,500 من شمال أفريقيا بقالة': VoiceCaptureResult.amount,
+    };
+    for (final entry in cases.entries) {
+      expect(await saveVoiceCapture(db, entry.key, entry.key), entry.value,
+          reason: entry.key);
+    }
+    expect(await db.select(db.transactions).get(), isEmpty);
   });
 
   test('salary cycle includes unpaid bills and excludes next payday', () async {

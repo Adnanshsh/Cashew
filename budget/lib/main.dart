@@ -1,4 +1,5 @@
 import 'package:budget/struct/expense_tools/expense_tools.dart';
+import 'package:budget/struct/expense_tools/voice_capture.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/accountsPage.dart';
 import 'package:budget/pages/autoTransactionsPageEmail.dart';
@@ -43,9 +44,13 @@ bool enableDevicePreview = false && kDebugMode;
 bool allowDebugFlags = true || kIsWeb;
 bool allowDangerousDebugFlags = kDebugMode;
 
+@pragma('vm:entry-point')
+void voiceCaptureMain() => VoiceCaptureChannel.useBackgroundDatabase();
+
 void main() async {
   captureLogs(() async {
     WidgetsFlutterBinding.ensureInitialized();
+    await VoiceCaptureChannel.waitForBackgroundWriter();
     // Set the numeric policy before Material/Intl cache any locale formatters.
     await initializeWesternDigits();
     await Firebase.initializeApp(
@@ -59,6 +64,7 @@ void main() async {
     await loadCurrencyJSON();
     await loadLanguageNamesJSON();
     await initializeSettings();
+    VoiceCaptureChannel.useOpenAppDatabase();
     await ExpenseTools.initialize();
     tz.initializeTimeZones();
     final String? locationName = await FlutterTimezone.getLocalTimezone();

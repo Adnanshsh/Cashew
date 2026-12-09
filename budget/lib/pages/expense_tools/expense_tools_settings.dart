@@ -122,8 +122,8 @@ class _ExpenseToolsSettingsState extends State<ExpenseToolsSettings> {
                 'Voice entry with the power button')),
             subtitle: Text(expenseText(
                 context,
-                'اختَر Cashew كمساعد رقمي، واضبط الضغط المطوّل على زر الباور لفتح المساعد.',
-                'Choose Cashew as the digital assistant and set a long press of the power button to open it.')),
+                'اختَر Cashew كمساعد رقمي. بعد الضغط المطوّل على زر الباور، قول المبلغ والمحفظة والفئة للحفظ المباشر.',
+                'Choose Cashew as your digital assistant. Hold the power button and say the amount, wallet, and category to save directly.')),
             onTap: () async {
               final opened = await ExpenseTools.channel
                   .invokeMethod<bool>('openAssistantSettings');

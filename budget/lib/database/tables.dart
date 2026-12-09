@@ -37,6 +37,7 @@ const int COLOUR_LIMIT = 50;
 
 // Query Constants
 const int DEFAULT_LIMIT = 100000;
+const double maxTransactionAmount = 999999999999;
 const int DEFAULT_OFFSET = 0;
 
 enum BudgetReoccurence { custom, daily, weekly, monthly, yearly }
@@ -3432,11 +3433,10 @@ class FinanceDatabase extends _$FinanceDatabase {
   }) async {
     if (updateSharedEntry == true && appStateSettings["sharedBudgets"] == false)
       updateSharedEntry = false;
-    double maxAmount = 999999999999;
-    if (transaction.amount >= maxAmount)
-      transaction = transaction.copyWith(amount: maxAmount);
-    else if (transaction.amount <= -maxAmount)
-      transaction = transaction.copyWith(amount: -maxAmount);
+    if (transaction.amount >= maxTransactionAmount)
+      transaction = transaction.copyWith(amount: maxTransactionAmount);
+    else if (transaction.amount <= -maxTransactionAmount)
+      transaction = transaction.copyWith(amount: -maxTransactionAmount);
 
     if (transaction.amount == double.infinity ||
         transaction.amount == double.negativeInfinity ||
