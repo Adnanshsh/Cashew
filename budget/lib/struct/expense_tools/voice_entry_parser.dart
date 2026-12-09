@@ -49,6 +49,7 @@ VoiceEntryDraft parseVoiceEntry(
   final amount =
       _findAmount(words, tokens, transcript, start, automatic: automatic);
   String? currencyCode;
+  var conflictingCurrency = false;
   if (amount != null) {
     used.addAll(List.generate(amount.length, (i) => amount.start + i));
     for (var i = amount.start + amount.length;
@@ -57,7 +58,11 @@ VoiceEntryDraft parseVoiceEntry(
                 _currencyCodes.containsKey(words[i]));
         i++) {
       used.add(i);
-      currencyCode = _currencyCodes[words[i]] ?? currencyCode;
+      final code = _currencyCodes[words[i]];
+      if (code != null) {
+        conflictingCurrency |= currencyCode != null && currencyCode != code;
+        currencyCode = code;
+      }
     }
   }
 
@@ -141,7 +146,12 @@ VoiceEntryDraft parseVoiceEntry(
     needsWallet: accountPosition != null && account == null,
     categoryPk: category?.id,
     currencyCode: currencyCode,
-    isSupported: !automatic || !words.any(_unsupportedAutomaticWords.contains),
+    isSupported: !automatic ||
+        (!conflictingCurrency &&
+            !words.any(_cancelOrAlternative.contains) &&
+            !Iterable<int>.generate(words.length).any((i) =>
+                !used.contains(i) &&
+                _otherTransactionTypes.contains(words[i]))),
   );
 }
 
@@ -213,7 +223,7 @@ const _currencyCodes = {
   'sar': 'SAR',
 };
 const _categoryMarkers = {'فئه', 'الفئه', 'تصنيف', 'التصنيف', 'category'};
-const _unsupportedAutomaticWords = {
+const _cancelOrAlternative = {
   'او',
   'لا',
   'ما',
@@ -224,6 +234,10 @@ const _unsupportedAutomaticWords = {
   'الغي',
   'احذف',
   'امسح',
+  'cancel',
+  'undo',
+};
+const _otherTransactionTypes = {
   'عدل',
   'تعديل',
   'تحويل',
@@ -232,8 +246,6 @@ const _unsupportedAutomaticWords = {
   'ايراد',
   'سداد',
   'سددت',
-  'cancel',
-  'undo',
   'transfer',
   'income',
 };
@@ -512,6 +524,7 @@ const _unparsedAmountWords = {
   'قروش',
 };
 final _possibleThousands = RegExp(r'^\d{1,3}[,،]\d{3}$');
+final _minusSign = RegExp(r'[-−]\s*$');
 
 double? _decimal(String word) {
   if (!RegExp(r'^\d').hasMatch(word)) return null;
@@ -587,8 +600,7 @@ double? _decimal(String word) {
     if (amount != null || (i > 0 && {'ناقص', 'سالب'}.contains(words[i - 1])))
       return null;
     final offset = tokens[i].start;
-    if (offset > 0 &&
-        transcript.substring(0, offset).trimRight().endsWith('-')) {
+    if (offset > 0 && _minusSign.hasMatch(transcript.substring(0, offset))) {
       return null;
     }
     var value = number.value;

@@ -110,15 +110,20 @@ internal object VoiceCaptureWriter {
 
     private fun send(write: Write, channel: MethodChannel) {
         write.sent = true
-        channel.invokeMethod(
-            "save", mapOf("id" to write.id, "command" to write.command),
-            object : MethodChannel.Result {
-                override fun success(result: Any?) = finish(write, result as? String ?: "unavailable")
-                override fun error(code: String, message: String?, details: Any?) =
-                    finish(write, "unavailable")
-                override fun notImplemented() = finish(write, "unavailable")
-            }
-        )
+        try {
+            channel.invokeMethod(
+                "save", mapOf("id" to write.id, "command" to write.command),
+                object : MethodChannel.Result {
+                    override fun success(result: Any?) =
+                        finish(write, result as? String ?: "unavailable")
+                    override fun error(code: String, message: String?, details: Any?) =
+                        finish(write, "unavailable")
+                    override fun notImplemented() = finish(write, "unavailable")
+                }
+            )
+        } catch (_: RuntimeException) {
+            finish(write, "unavailable")
+        }
     }
 
     private fun finish(write: Write, status: String) {

@@ -1,6 +1,8 @@
 package com.budget.tracker_app
 
 import android.content.Intent
+import android.content.ContextParams
+import android.os.Build
 import android.os.Bundle
 import android.os.RemoteException
 import android.speech.RecognitionListener
@@ -14,7 +16,12 @@ class CashewRecognitionService : RecognitionService() {
     override fun onStartListening(recognizerIntent: Intent, listener: Callback) {
         release()
         try {
-            val engine = deviceSpeechRecognizer(this)
+            val context = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                createContext(ContextParams.Builder()
+                    .setNextAttributionSource(listener.callingAttributionSource)
+                    .build())
+            } else this
+            val engine = deviceSpeechRecognizer(context)
             if (engine == null) {
                 listener.error(SpeechRecognizer.ERROR_CLIENT)
                 return

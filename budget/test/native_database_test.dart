@@ -110,7 +110,7 @@ void main() {
       ('food', 'البقالة', false),
       ('dining', 'مطاعم', false),
       ('lent', 'قرض', false),
-      ('borrowed', 'اقتراض', true),
+      ('borrowed', 'الدخل', true),
     ]) {
       await db.into(db.categories).insert(TransactionCategory(
           categoryPk: category.$1,
@@ -151,7 +151,7 @@ void main() {
     await addVoiceAccountsAndCategories(db);
     expect(
         await saveVoiceCapture(db, 'borrowed-1',
-            'دين عليّ 50 من محفظة شمال أفريقيا فئة اقتراض لسالم'),
+            'دين عليّ 50 من محفظة شمال أفريقيا فئة دخل لسالم'),
         VoiceCaptureResult.saved);
     expect(
         await saveVoiceCapture(
@@ -176,6 +176,8 @@ void main() {
       '20 محفظة شمال أفريقيا': VoiceCaptureResult.category,
       '20 من شمال أفريقيا بقالة ومطاعم': VoiceCaptureResult.category,
       '20 دولار من شمال أفريقيا بقالة': VoiceCaptureResult.currency,
+      '20 دولار ليبي من شمال أفريقيا بقالة': VoiceCaptureResult.unsupported,
+      '−20 من شمال أفريقيا بقالة': VoiceCaptureResult.amount,
       '20 أو 30 من شمال أفريقيا بقالة': VoiceCaptureResult.unsupported,
       'لا تسجل 20 من شمال أفريقيا بقالة': VoiceCaptureResult.unsupported,
       'دين 20 من محفظة شمال أفريقيا فئة قرض': VoiceCaptureResult.unsupported,
