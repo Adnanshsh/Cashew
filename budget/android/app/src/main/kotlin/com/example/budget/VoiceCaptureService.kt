@@ -6,6 +6,7 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.app.role.RoleManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -17,6 +18,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
+import android.provider.Settings
 import android.service.voice.VoiceInteractionService
 import android.widget.Toast
 
@@ -38,7 +40,7 @@ class VoiceCaptureService : Service() {
         if (current != null) return START_NOT_STICKY
         current = capture
         capture.owner = this
-        val error = captureError(this)
+        val error = captureError(this, capture.fromAssistantActivity)
         if (error != null) {
             finish(error)
             return START_NOT_STICKY
@@ -49,6 +51,7 @@ class VoiceCaptureService : Service() {
             finish("unavailable")
             return START_NOT_STICKY
         }
+        capture.onForeground?.invoke()
         handler.postDelayed({ finish("no_match") }, 18_000L)
         speech.listen(onReady = ::vibrateOnReady) { command, problem ->
             handler.removeCallbacksAndMessages(null)
@@ -118,7 +121,12 @@ class VoiceCaptureService : Service() {
         super.onDestroy()
     }
 
-    private class Capture(val id: String, val ended: () -> Unit) {
+    private class Capture(
+        val id: String,
+        val fromAssistantActivity: Boolean,
+        val onForeground: (() -> Unit)?,
+        val ended: () -> Unit
+    ) {
         var owner: VoiceCaptureService? = null
         var dismissed = false
     }
@@ -129,14 +137,21 @@ class VoiceCaptureService : Service() {
         private const val NOTIFICATION_ID = 43001
         private var active: Capture? = null
 
-        internal fun begin(context: Context, id: String, ended: () -> Unit) {
-            val error = captureError(context) ?: if (active != null) "busy" else null
+        internal fun begin(
+            context: Context,
+            id: String,
+            fromAssistantActivity: Boolean = false,
+            onForeground: (() -> Unit)? = null,
+            ended: () -> Unit
+        ) {
+            val error = captureError(context, fromAssistantActivity)
+                ?: if (active != null) "busy" else null
             if (error != null) {
                 feedback(context, error)
                 Handler(Looper.getMainLooper()).post(ended)
                 return
             }
-            active = Capture(id, ended)
+            active = Capture(id, fromAssistantActivity, onForeground, ended)
             val intent = Intent(context, VoiceCaptureService::class.java).putExtra(CAPTURE_ID, id)
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -159,13 +174,23 @@ class VoiceCaptureService : Service() {
             context.stopService(Intent(context, VoiceCaptureService::class.java))
         }
 
-        private fun captureError(context: Context): String? {
+        private fun captureError(context: Context, fromAssistantActivity: Boolean): String? {
             if (isLocked(context)) return "deviceLocked"
             if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
                 PackageManager.PERMISSION_GRANTED) return "permission"
             val assistant = ComponentName(context, CashewAssistantService::class.java)
-            return if (VoiceInteractionService.isActiveService(context, assistant)) null
-            else "unavailable"
+            if (VoiceInteractionService.isActiveService(context, assistant)) return null
+            return if (fromAssistantActivity && selectedAsAssistant(context)) null else "unavailable"
+        }
+
+        private fun selectedAsAssistant(context: Context): Boolean {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                context.getSystemService(RoleManager::class.java)
+                    ?.isRoleHeld(RoleManager.ROLE_ASSISTANT) == true) return true
+
+            val selection = Settings.Secure.getString(context.contentResolver, "assistant")
+                ?.let(ComponentName::unflattenFromString)
+            return selection == ComponentName(context, MainActivity::class.java)
         }
 
         private fun isLocked(context: Context): Boolean =

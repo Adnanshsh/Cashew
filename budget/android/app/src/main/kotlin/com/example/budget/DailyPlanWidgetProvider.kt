@@ -20,7 +20,7 @@ class DailyPlanWidgetProvider : HomeWidgetProvider() {
         views.setTextViewText(R.id.net_worth_transactions_number,
             listOfNotNull(fields.getOrNull(2), stamp).joinToString(" · "))
         views.setOnClickPendingIntent(R.id.widget_container, HomeWidgetLaunchIntent.getActivity(
-            context, MainActivity::class.java, Uri.parse("dailySpendingPlan")))
+            context, CashewActivity::class.java, Uri.parse("dailySpendingPlan")))
         ids.forEach { manager.updateAppWidget(it, views) }
     }
 }

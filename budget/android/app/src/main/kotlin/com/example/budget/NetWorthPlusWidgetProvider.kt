@@ -52,13 +52,13 @@ class NetWorthPlusWidgetProvider : HomeWidgetProvider() {
                 try {
                   val plusButtonIntent = HomeWidgetLaunchIntent.getActivity(
                           context,
-                          MainActivity::class.java,
+                          CashewActivity::class.java,
                           Uri.parse("addTransactionWidget"))
                   setOnClickPendingIntent(R.id.plus_button, plusButtonIntent)
                   
                   val pendingIntentWithData = HomeWidgetLaunchIntent.getActivity(
                           context,
-                          MainActivity::class.java,
+                          CashewActivity::class.java,
                           Uri.parse("netWorthLaunchWidget"))
                   setOnClickPendingIntent(R.id.widget_container, pendingIntentWithData)
                 }catch (e: Exception){}

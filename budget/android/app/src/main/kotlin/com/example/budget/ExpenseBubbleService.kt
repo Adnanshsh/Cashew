@@ -27,7 +27,7 @@ class ExpenseBubbleService : Service() {
         val notifications = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= 26) notifications.createNotificationChannel(
             NotificationChannel("expenseBubble", "زر تسجيل المصروفات", NotificationManager.IMPORTANCE_LOW))
-        val open = PendingIntent.getActivity(this, 701, Intent(this, MainActivity::class.java)
+        val open = PendingIntent.getActivity(this, 701, Intent(this, CashewActivity::class.java)
             .putExtra("quickExpense", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val close = PendingIntent.getService(this, 702, Intent(this, ExpenseBubbleService::class.java)
@@ -60,7 +60,7 @@ class ExpenseBubbleService : Service() {
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.rgb(27, 68, 122)) }
             elevation = 8f
             setOnClickListener {
-                startActivity(Intent(this@ExpenseBubbleService, MainActivity::class.java)
+                startActivity(Intent(this@ExpenseBubbleService, CashewActivity::class.java)
                     .putExtra("quickExpense", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
             setOnLongClickListener { stopSelf(); true }

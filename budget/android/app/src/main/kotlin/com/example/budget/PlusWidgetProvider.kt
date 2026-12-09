@@ -36,7 +36,7 @@ class PlusWidgetProvider : HomeWidgetProvider() {
                 try {
                   val pendingIntentWithData = HomeWidgetLaunchIntent.getActivity(
                           context,
-                          MainActivity::class.java,
+                          CashewActivity::class.java,
                           Uri.parse("addTransactionWidget"))
                   setOnClickPendingIntent(R.id.widget_container, pendingIntentWithData)
                 }catch (e: Exception){}

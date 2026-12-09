@@ -52,7 +52,7 @@ class BankSmsReceiver : BroadcastReceiver() {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(
             NotificationChannel("bankSmsReview", "مراجعة رسائل البنوك", NotificationManager.IMPORTANCE_DEFAULT))
-        val open = PendingIntent.getActivity(context, 703, Intent(context, MainActivity::class.java)
+        val open = PendingIntent.getActivity(context, 703, Intent(context, CashewActivity::class.java)
             .putExtra("bankReview", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(context, "bankSmsReview") else Notification.Builder(context)
