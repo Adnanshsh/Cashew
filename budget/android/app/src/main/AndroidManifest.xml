@@ -86,11 +86,14 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- Start assistant invocations in their own task even if an old launcher task
+             is still present after upgrading from an earlier version. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:permission="android.permission.ACCESS_VOICE_INTERACTION_SERVICE"
             android:theme="@style/AssistantEntryTheme"
+            android:documentLaunchMode="always"
             android:excludeFromRecents="true"
             android:noHistory="true"
             android:taskAffinity="">

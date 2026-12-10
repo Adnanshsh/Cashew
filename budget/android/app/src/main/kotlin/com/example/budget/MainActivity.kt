@@ -18,7 +18,9 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         val launch = intent
         if (!isAssistantLaunch(launch)) {
-            startActivity(Intent(launch).setClass(this, CashewActivity::class.java))
+            if (!launch.hasCategory(Intent.CATEGORY_LAUNCHER)) {
+                startActivity(Intent(launch).setClass(this, CashewActivity::class.java))
+            }
             finish()
             return
         }
